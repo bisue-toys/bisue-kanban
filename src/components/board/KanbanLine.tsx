@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  GripVertical,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import type { Card, Line, Tag } from '../../domain/types';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { InlineTextInput } from '../ui/InlineTextInput';
+import { KanbanCard } from './KanbanCard';
+
+export interface KanbanLineProps {
+  readonly line: Line;
+  readonly visibleCards: readonly Card[];
+  readonly totalCardCount: number;
+  readonly isFilterActive: boolean;
+  readonly compactView: boolean;
+  readonly tagMap: ReadonlyMap<string, Tag>;
+  readonly onCreateCardAtTop: (lineId: string, title: string) => void;
+  readonly onOpenCard: (cardId: string) => void;
+  readonly onRenameLine: (lineId: string, title: string) => void;
+  readonly onDeleteLine: (lineId: string) => void;
+}
+
+export function KanbanLine({
+  line,
+  visibleCards,
+  totalCardCount,
+  isFilterActive,
+  compactView,
+  tagMap,
+  onCreateCardAtTop,
+  onOpenCard,
+  onRenameLine,
+  onDeleteLine,
+}: KanbanLineProps) {
+  const [isCreatingCard, setIsCreatingCard] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: `line:${line.id}`,
+    data: {
+      kind: 'line',
+      lineId: line.id,
+    },
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isMenuOpen]);
+
+  const cardSortableIds = visibleCards.map((c) => `card:${c.id}`);
+
+  return (
+    <>
+      <section
+        ref={setNodeRef}
+        style={style}
+        aria-label={`${line.title} 라인`}
+        className={`flex max-h-full w-72 shrink-0 flex-col rounded-xl border border-slate-200 bg-slate-100/90 transition-opacity ${
+          isDragging ? 'opacity-40' : 'opacity-100'
+        }`}
+      >
+        {/* Line Header */}
+        <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.75">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <button
+              type="button"
+              {...attributes}
+              {...listeners}
+              title="드래그하여 라인 순서 변경"
+              aria-label={`${line.title} 라인 이동 핸들`}
+              className="cursor-grab rounded p-0.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 active:cursor-grabbing"
+            >
+              <GripVertical className="h-3.5 w-3.5" />
+            </button>
+
+            {isEditingTitle ? (
+              <InlineTextInput
+                initialValue={line.title}
+                restoreInitialWhenEmpty
+                onSave={(nextTitle) => {
+                  onRenameLine(line.id, nextTitle);
+                  setIsEditingTitle(false);
+                }}
+                onCancel={() => setIsEditingTitle(false)}
+              />
+            ) : (
+              <>
+                <h2
+                  onDoubleClick={() => setIsEditingTitle(true)}
+                  className="truncate text-[13.5px] font-bold text-slate-900"
+                >
+                  {line.title}
+                </h2>
+                <span className="shrink-0 rounded-full bg-slate-200/90 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                  {isFilterActive
+                    ? `${visibleCards.length} / ${totalCardCount}`
+                    : totalCardCount}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Line Top-Right Actions: [...] Menu & [+] Add Card */}
+          <div className="flex shrink-0 items-center gap-1">
+            <div ref={menuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsMenuOpen((prev) => !prev)}
+                title="라인 메뉴"
+                aria-label={`${line.title} 라인 메뉴`}
+                className="flex h-6.5 w-6.5 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50"
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+
+              {isMenuOpen ? (
+                <div className="absolute top-8 right-0 z-30 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setIsEditingTitle(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="h-3.25 w-3.25 text-slate-400" />
+                    <span>라인 이름 수정</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      setConfirmDeleteOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.25 w-3.25" />
+                    <span>라인 삭제</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCreatingCard(true)}
+              title="이 라인에 새 카드 추가"
+              aria-label={`${line.title} 라인에 새 카드 추가`}
+              className="flex h-6.5 w-6.5 items-center justify-center rounded-md border border-indigo-600 bg-indigo-600 text-white shadow-2xs transition-colors hover:bg-indigo-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Cards List Body */}
+        <div className="flex flex-1 flex-col gap-2.25 overflow-y-auto px-2.5 pb-2.5">
+          {isCreatingCard ? (
+            <div className="flex flex-col gap-1.5 rounded-xl border-2 border-indigo-600 bg-white p-2.75 shadow-sm ring-3 ring-indigo-500/15">
+              <InlineTextInput
+                placeholder="새 카드 제목을 입력하세요..."
+                onSave={(title) => {
+                  onCreateCardAtTop(line.id, title);
+                  setIsCreatingCard(false);
+                }}
+                onCancel={() => setIsCreatingCard(false)}
+                className="text-[13px]"
+              />
+              <span className="text-[10.5px] font-semibold text-indigo-600">
+                ↵ Enter / 포커스 해제 시 저장 · Esc / 빈 값 시 취소
+              </span>
+            </div>
+          ) : null}
+
+          <SortableContext
+            items={cardSortableIds}
+            strategy={verticalListSortingStrategy}
+          >
+            {visibleCards.map((card) => (
+              <KanbanCard
+                key={card.id}
+                card={card}
+                tagMap={tagMap}
+                compactView={compactView}
+                onClick={onOpenCard}
+              />
+            ))}
+          </SortableContext>
+
+          {isFilterActive && visibleCards.length === 0 && !isCreatingCard ? (
+            <div className="rounded-lg border border-dashed border-slate-300/90 bg-white/55 px-3 py-5 text-center text-xs leading-relaxed text-slate-400">
+              필터 조건에 일치하는 카드 없음
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="라인 삭제"
+        description={
+          totalCardCount > 0
+            ? `"${line.title}" 라인을 삭제하시겠습니까? 라인 안에 포함된 카드 ${totalCardCount}개도 모두 함께 삭제됩니다.`
+            : `"${line.title}" 라인을 삭제하시겠습니까?`
+        }
+        confirmLabel="라인 삭제"
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          onDeleteLine(line.id);
+          setConfirmDeleteOpen(false);
+        }}
+      />
+    </>
+  );
+}

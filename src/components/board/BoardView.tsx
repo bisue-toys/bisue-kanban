@@ -1,0 +1,336 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  closestCorners,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import {
+  horizontalListSortingStrategy,
+  SortableContext,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { Plus } from 'lucide-react';
+import {
+  filterCardsForBoard,
+  getTodayLocalIso,
+  isBoardFilterActive,
+} from '../../domain/filterRules';
+import { sortByOrder } from '../../domain/orderRules';
+import type { Board, Tag } from '../../domain/types';
+import { useKanban } from '../../state/useKanban';
+import { InlineTextInput } from '../ui/InlineTextInput';
+import { BoardHeader } from './BoardHeader';
+import { KanbanCard } from './KanbanCard';
+import { KanbanLine } from './KanbanLine';
+
+export interface BoardViewProps {
+  readonly board: Board;
+  readonly filterSlot?: ReactNode;
+}
+
+function parseSortableId(rawId: string | number): {
+  readonly kind: 'line' | 'card';
+  readonly entityId: string;
+} | null {
+  const str = String(rawId);
+  if (str.startsWith('line:')) {
+    return { kind: 'line', entityId: str.slice(5) };
+  }
+  if (str.startsWith('card:')) {
+    return { kind: 'card', entityId: str.slice(5) };
+  }
+  return null;
+}
+
+export function BoardView({ board, filterSlot }: BoardViewProps) {
+  const {
+    data,
+    boardFilter,
+    tempExemptCardIds,
+    dispatch,
+    openCardModal,
+    createInlineCardAtTop,
+  } = useKanban();
+
+  const [isAddingLine, setIsAddingLine] = useState(false);
+  const [activeDragCardId, setActiveDragCardId] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 5 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const workspace = useMemo(
+    () => data.workspaces.find((ws) => ws.id === board.workspaceId),
+    [data.workspaces, board.workspaceId],
+  );
+
+  const tagMap = useMemo(() => {
+    const map = new Map<string, Tag>();
+    for (const tag of data.tags) {
+      map.set(tag.id, tag);
+    }
+    return map;
+  }, [data.tags]);
+
+  const boardLines = useMemo(
+    () => sortByOrder(data.lines.filter((l) => l.boardId === board.id)),
+    [data.lines, board.id],
+  );
+
+  const allBoardCards = useMemo(
+    () => data.cards.filter((c) => c.boardId === board.id),
+    [data.cards, board.id],
+  );
+
+  const todayIso = getTodayLocalIso();
+  const filterActive = isBoardFilterActive(boardFilter);
+
+  const visibleBoardCards = useMemo(
+    () =>
+      filterCardsForBoard(
+        allBoardCards,
+        boardFilter,
+        todayIso,
+        tempExemptCardIds,
+      ),
+    [allBoardCards, boardFilter, todayIso, tempExemptCardIds],
+  );
+
+  const totalCountByLineId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const card of allBoardCards) {
+      counts.set(card.lineId, (counts.get(card.lineId) ?? 0) + 1);
+    }
+    return counts;
+  }, [allBoardCards]);
+
+  const visibleCardsByLineId = useMemo(() => {
+    const grouped = new Map<string, typeof visibleBoardCards>();
+    for (const line of boardLines) {
+      grouped.set(
+        line.id,
+        sortByOrder(visibleBoardCards.filter((c) => c.lineId === line.id)),
+      );
+    }
+    return grouped;
+  }, [boardLines, visibleBoardCards]);
+
+  const activeDragCard = useMemo(
+    () =>
+      activeDragCardId
+        ? allBoardCards.find((c) => c.id === activeDragCardId) ?? null
+        : null,
+    [activeDragCardId, allBoardCards],
+  );
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const parsed = parseSortableId(event.active.id);
+    if (parsed?.kind === 'card') {
+      setActiveDragCardId(parsed.entityId);
+    }
+  };
+
+  const handleDragOver = (event: DragOverEvent) => {
+    const { active, over } = event;
+    if (!over) return;
+
+    const activeParsed = parseSortableId(active.id);
+    const overParsed = parseSortableId(over.id);
+    if (!activeParsed || activeParsed.kind !== 'card' || !overParsed) return;
+
+    const activeCard = allBoardCards.find(
+      (c) => c.id === activeParsed.entityId,
+    );
+    if (!activeCard) return;
+
+    if (overParsed.kind === 'card') {
+      const overCard = allBoardCards.find((c) => c.id === overParsed.entityId);
+      if (!overCard || activeCard.lineId === overCard.lineId) return;
+
+      dispatch({
+        type: 'MOVE_OR_REORDER_CARD',
+        activeCardId: activeCard.id,
+        targetLineId: overCard.lineId,
+        overCardId: overCard.id,
+      });
+    } else if (overParsed.kind === 'line') {
+      if (activeCard.lineId === overParsed.entityId) return;
+
+      dispatch({
+        type: 'MOVE_OR_REORDER_CARD',
+        activeCardId: activeCard.id,
+        targetLineId: overParsed.entityId,
+      });
+    }
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDragCardId(null);
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+
+    const activeParsed = parseSortableId(active.id);
+    const overParsed = parseSortableId(over.id);
+    if (!activeParsed || !overParsed) return;
+
+    if (activeParsed.kind === 'line' && overParsed.kind === 'line') {
+      dispatch({
+        type: 'REORDER_LINES',
+        boardId: board.id,
+        activeLineId: activeParsed.entityId,
+        overLineId: overParsed.entityId,
+      });
+      return;
+    }
+
+    if (activeParsed.kind === 'card') {
+      if (overParsed.kind === 'card') {
+        const overCard = allBoardCards.find(
+          (c) => c.id === overParsed.entityId,
+        );
+        if (!overCard) return;
+        dispatch({
+          type: 'MOVE_OR_REORDER_CARD',
+          activeCardId: activeParsed.entityId,
+          targetLineId: overCard.lineId,
+          overCardId: overCard.id,
+        });
+      } else if (overParsed.kind === 'line') {
+        dispatch({
+          type: 'MOVE_OR_REORDER_CARD',
+          activeCardId: activeParsed.entityId,
+          targetLineId: overParsed.entityId,
+        });
+      }
+    }
+  };
+
+  const lineSortableIds = boardLines.map((l) => `line:${l.id}`);
+
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden">
+      <BoardHeader
+        workspace={workspace}
+        board={board}
+        filterSlot={filterSlot}
+        onRenameBoard={(name) =>
+          dispatch({ type: 'RENAME_BOARD', boardId: board.id, name })
+        }
+        onToggleCompactView={(compactView) =>
+          dispatch({
+            type: 'SET_BOARD_COMPACT_VIEW',
+            boardId: board.id,
+            compactView,
+          })
+        }
+      />
+
+      {boardLines.length === 0 && !isAddingLine ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <p className="text-sm font-medium text-slate-500">
+            이 보드에 라인이 없습니다. 새 라인을 추가해 작업을 관리해 보세요.
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsAddingLine(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+          >
+            <Plus className="h-4 w-4" />
+            <span>새 라인 추가</span>
+          </button>
+        </div>
+      ) : (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragOver={handleDragOver}
+          onDragEnd={handleDragEnd}
+          onDragCancel={() => setActiveDragCardId(null)}
+        >
+          <div className="flex flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-6 py-5">
+            <SortableContext
+              items={lineSortableIds}
+              strategy={horizontalListSortingStrategy}
+            >
+              {boardLines.map((line) => (
+                <KanbanLine
+                  key={line.id}
+                  line={line}
+                  visibleCards={visibleCardsByLineId.get(line.id) ?? []}
+                  totalCardCount={totalCountByLineId.get(line.id) ?? 0}
+                  isFilterActive={filterActive}
+                  compactView={board.compactView}
+                  tagMap={tagMap}
+                  onCreateCardAtTop={(lineId, title) => {
+                    createInlineCardAtTop(board.id, lineId, title);
+                  }}
+                  onOpenCard={openCardModal}
+                  onRenameLine={(lineId, title) =>
+                    dispatch({ type: 'RENAME_LINE', lineId, title })
+                  }
+                  onDeleteLine={(lineId) =>
+                    dispatch({ type: 'DELETE_LINE', lineId })
+                  }
+                />
+              ))}
+            </SortableContext>
+
+            {/* Add New Line Column */}
+            {isAddingLine ? (
+              <div className="w-60 shrink-0 rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
+                <InlineTextInput
+                  placeholder="새 라인 이름 (예: 검수중)..."
+                  onSave={(title) => {
+                    dispatch({
+                      type: 'ADD_LINE',
+                      boardId: board.id,
+                      title,
+                    });
+                    setIsAddingLine(false);
+                  }}
+                  onCancel={() => setIsAddingLine(false)}
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAddingLine(true)}
+                className="flex h-11 w-48 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/65 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:bg-white hover:text-indigo-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>새 라인 추가</span>
+              </button>
+            )}
+          </div>
+
+          <DragOverlay>
+            {activeDragCard ? (
+              <div className="w-67">
+                <KanbanCard
+                  card={activeDragCard}
+                  tagMap={tagMap}
+                  compactView={board.compactView}
+                  onClick={() => undefined}
+                  isOverlay
+                />
+              </div>
+            ) : null}
+          </DragOverlay>
+        </DndContext>
+      )}
+    </div>
+  );
+}

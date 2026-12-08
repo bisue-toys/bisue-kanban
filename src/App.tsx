@@ -1,4 +1,5 @@
 import { Plus } from 'lucide-react';
+import { BoardView } from './components/board/BoardView';
 import { Sidebar } from './components/layout/Sidebar';
 import { createId } from './domain/id';
 import { KanbanProvider } from './state/KanbanContext';
@@ -34,26 +35,7 @@ function KanbanWorkspaceShell() {
             태그 관리 화면을 준비 중입니다.
           </div>
         ) : activeBoard ? (
-          <div className="flex flex-1 flex-col overflow-hidden">
-            <header className="flex h-14.5 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-6">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="font-medium text-slate-500">
-                  {
-                    data.workspaces.find(
-                      (ws) => ws.id === activeBoard.workspaceId,
-                    )?.name
-                  }
-                </span>
-                <span className="text-slate-300">/</span>
-                <span className="text-base font-bold tracking-tight text-slate-900">
-                  {activeBoard.name}
-                </span>
-              </div>
-            </header>
-            <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">
-              선택된 보드: <strong className="mx-1 text-slate-800">{activeBoard.name}</strong> (라인 및 카드 캔버스 연결 예정)
-            </div>
-          </div>
+          <BoardView board={activeBoard} />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="text-sm font-medium text-slate-500">
