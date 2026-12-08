@@ -1,15 +1,39 @@
+import {
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Calendar, CheckSquare } from 'lucide-react';
 import { formatScheduleDisplay } from '../../domain/filterRules';
-import type { Card, Tag } from '../../domain/types';
+import type { Card, Line, Tag } from '../../domain/types';
+import { InlineTextInput } from '../ui/InlineTextInput';
 import { TagBadge } from '../ui/TagBadge';
+import {
+  CardContextMenu,
+  type CardContextMenuHandle,
+} from './CardContextMenu';
+
+export interface KanbanCardActions {
+  readonly availableTags: readonly Tag[];
+  readonly boardLines: readonly Line[];
+  readonly onRenameCard: (cardId: string, title: string) => void;
+  readonly onDuplicateCard: (cardId: string) => void;
+  readonly onToggleCardTag: (cardId: string, tagId: string) => void;
+  readonly onOpenTagManagement: () => void;
+  readonly onMoveCardToLine: (cardId: string, targetLineId: string) => void;
+  readonly onArchiveCard: (cardId: string) => void;
+  readonly onRequestDeleteCard: (card: Card) => void;
+}
 
 export interface KanbanCardProps {
   readonly card: Card;
   readonly tagMap: ReadonlyMap<string, Tag>;
   readonly compactView: boolean;
   readonly onClick: (cardId: string) => void;
+  readonly actions?: KanbanCardActions;
   readonly isOverlay?: boolean;
   readonly dataTour?: string;
 }
@@ -19,9 +43,14 @@ export function KanbanCard({
   tagMap,
   compactView,
   onClick,
+  actions,
   isOverlay = false,
   dataTour,
 }: KanbanCardProps) {
+  const [isRenamingInline, setIsRenamingInline] = useState(false);
+  const contextMenuRef = useRef<CardContextMenuHandle | null>(null);
+  const lastRightPointerUpAtRef = useRef(0);
+
   const {
     attributes,
     listeners,
@@ -36,7 +65,7 @@ export function KanbanCard({
       cardId: card.id,
       lineId: card.lineId,
     },
-    disabled: isOverlay,
+    disabled: isOverlay || isRenamingInline,
   });
 
   const style = isOverlay
@@ -54,21 +83,43 @@ export function KanbanCard({
   const hasSchedule = card.targetSchedule !== null;
   const showMetaSection = !compactView && (hasChecklist || hasSchedule);
 
+  const handleCardPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (isOverlay || isRenamingInline || !actions) return;
+    if (e.button === 2 || (e.ctrlKey && e.button === 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+      lastRightPointerUpAtRef.current = performance.now();
+      contextMenuRef.current?.openAtPoint(e.clientX, e.clientY, true);
+    }
+  };
+
+  const handleCardContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (isOverlay || isRenamingInline || !actions) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    // If already opened by the preceding pointerup event, do not re-trigger
+    if (performance.now() - lastRightPointerUpAtRef.current < 180) {
+      return;
+    }
+
+    // Keyboard ContextMenu / Shift+F10 (clientX === 0 && clientY === 0) or synthetic contextmenu
+    if (e.clientX === 0 && e.clientY === 0) {
+      contextMenuRef.current?.openAtTrigger(true);
+    } else {
+      contextMenuRef.current?.openAtPoint(e.clientX, e.clientY, true);
+    }
+  };
+
   return (
     <div
       ref={isOverlay ? undefined : setNodeRef}
       style={style}
       data-tour={dataTour}
-      {...(isOverlay ? {} : attributes)}
-      {...(isOverlay ? {} : listeners)}
-      onClick={() => {
-        if (!isDragging) {
-          onClick(card.id);
-        }
-      }}
-      className={`group/card flex flex-col rounded-xl border bg-white text-left transition-[transform,box-shadow,border-color,padding] duration-180 ease-out select-none ${
-        compactView ? 'gap-1.5 px-3 py-2.5' : 'gap-2 px-3.25 py-3'
-      } ${
+      data-card-id={card.id}
+      onContextMenu={handleCardContextMenu}
+      onPointerUp={handleCardPointerUp}
+      className={`group/card relative rounded-xl border bg-white text-left transition-[transform,box-shadow,border-color] duration-180 ease-out select-none ${
         isOverlay
           ? 'scale-[1.03] rotate-1 border-indigo-300 shadow-2xl ring-4 ring-indigo-500/15'
           : isDragging
@@ -76,64 +127,119 @@ export function KanbanCard({
             : 'border-slate-200/90 shadow-2xs motion-safe:hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-md'
       }`}
     >
-      {resolvedTags.length > 0 ? (
-        <div className="flex flex-wrap gap-1.25">
-          {resolvedTags.map((tag) => (
-            <TagBadge key={tag.id} tag={tag} />
-          ))}
+      {isRenamingInline && actions ? (
+        <div
+          className={compactView ? 'px-3 py-2.5' : 'px-3.25 py-3'}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <InlineTextInput
+            initialValue={card.title}
+            restoreInitialWhenEmpty
+            onSave={(nextTitle) => {
+              actions.onRenameCard(card.id, nextTitle);
+              setIsRenamingInline(false);
+            }}
+            onCancel={() => setIsRenamingInline(false)}
+            className="text-[13px]"
+          />
         </div>
-      ) : null}
+      ) : (
+        <>
+          {/* Primary Draggable & Clickable Card Body (sibling to CardContextMenu -> no nested interactive controls) */}
+          <div
+            {...(isOverlay ? {} : attributes)}
+            {...(isOverlay ? {} : listeners)}
+            onClick={() => {
+              if (!isDragging) {
+                onClick(card.id);
+              }
+            }}
+            className={`flex flex-col rounded-xl outline-offset-[-2px] ${
+              compactView ? 'gap-1.5 px-3 py-2.5' : 'gap-2 px-3.25 py-3'
+            } ${actions && !isOverlay ? 'pr-9' : ''}`}
+          >
+            {resolvedTags.length > 0 ? (
+              <div className="flex flex-wrap gap-1.25">
+                {resolvedTags.map((tag) => (
+                  <TagBadge key={tag.id} tag={tag} />
+                ))}
+              </div>
+            ) : null}
 
-      <div
-        className={`leading-snug font-semibold tracking-tight text-slate-900 ${
-          compactView ? 'text-[13px]' : 'text-[13.5px]'
-        }`}
-      >
-        {card.title}
-      </div>
+            <div
+              className={`leading-snug font-semibold tracking-tight text-slate-900 ${
+                compactView ? 'text-[13px]' : 'text-[13.5px]'
+              }`}
+            >
+              {card.title}
+            </div>
 
-      {showMetaSection ? (
-        <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2">
-          {hasChecklist ? (
-            <div className="flex flex-wrap items-center gap-1.25">
-              {card.checklistGroups.map((group) => {
-                const total = group.items.length;
-                const completed = group.items.filter(
-                  (item) => item.completed,
-                ).length;
-                const isAllDone = total > 0 && completed === total;
+            {showMetaSection ? (
+              <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2">
+                {hasChecklist ? (
+                  <div className="flex flex-wrap items-center gap-1.25">
+                    {card.checklistGroups.map((group) => {
+                      const total = group.items.length;
+                      const completed = group.items.filter(
+                        (item) => item.completed,
+                      ).length;
+                      const isAllDone = total > 0 && completed === total;
 
-                return (
-                  <span
-                    key={group.id}
-                    title={`${group.title} (${completed} / ${total})`}
-                    className={`group/cl relative inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
-                      isAllDone
-                        ? 'border-green-200 bg-green-50 text-green-700'
-                        : 'border-slate-200 bg-slate-50 text-slate-600'
-                    }`}
-                  >
-                    <CheckSquare className="h-3 w-3 shrink-0" />
-                    <span>
-                      {completed} / {total}
-                    </span>
-                    <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100">
-                      {group.title} ({completed} / {total})
-                    </span>
-                  </span>
-                );
-              })}
+                      return (
+                        <span
+                          key={group.id}
+                          title={`${group.title} (${completed} / ${total})`}
+                          className={`group/cl relative inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
+                            isAllDone
+                              ? 'border-green-200 bg-green-50 text-green-700'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <CheckSquare className="h-3 w-3 shrink-0" />
+                          <span>
+                            {completed} / {total}
+                          </span>
+                          <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100">
+                            {group.title} ({completed} / {total})
+                          </span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : null}
+
+                {card.targetSchedule ? (
+                  <div className="inline-flex items-center gap-1.25 text-[11.5px] font-medium text-slate-500">
+                    <Calendar className="h-3.25 w-3.25 shrink-0 text-slate-400" />
+                    <span>{formatScheduleDisplay(card.targetSchedule)}</span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {/* Sibling Top-Right Context Menu Trigger (>=24x24px, always visible for touch/voice/keyboard discoverability) */}
+          {actions && !isOverlay ? (
+            <div className="absolute top-2 right-2 z-10">
+              <CardContextMenu
+                ref={contextMenuRef}
+                card={card}
+                availableTags={actions.availableTags}
+                boardLines={actions.boardLines}
+                onOpenDetail={onClick}
+                onStartInlineRename={() => setIsRenamingInline(true)}
+                onDuplicateCard={actions.onDuplicateCard}
+                onToggleCardTag={actions.onToggleCardTag}
+                onOpenTagManagement={actions.onOpenTagManagement}
+                onMoveCardToLine={actions.onMoveCardToLine}
+                onArchiveCard={actions.onArchiveCard}
+                onRequestDeleteCard={actions.onRequestDeleteCard}
+              />
             </div>
           ) : null}
-
-          {card.targetSchedule ? (
-            <div className="inline-flex items-center gap-1.25 text-[11.5px] font-medium text-slate-500">
-              <Calendar className="h-3.25 w-3.25 shrink-0 text-slate-400" />
-              <span>{formatScheduleDisplay(card.targetSchedule)}</span>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+        </>
+      )}
     </div>
   );
 }

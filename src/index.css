@@ -203,6 +203,210 @@ dialog.tutorial-dialog::backdrop {
   }
 }
 
+/* Native Popover Context Menu & Submenu System
+   (modern-web-guidance: context-menu, menu, accessible-generated-content) */
+.kb-menu-anchor {
+  position: fixed;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+@supports not selector(:popover-open) {
+  [popover].kb-menu-popover:not(.\:popover-open) {
+    display: none;
+  }
+}
+
+[popover].kb-menu-popover {
+  margin: 0;
+  inset: auto;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow:
+    0 12px 28px -6px rgb(15 23 42 / 0.16),
+    0 4px 10px -3px rgb(15 23 42 / 0.08);
+  min-inline-size: 12.5rem;
+  max-inline-size: 16rem;
+}
+
+[popover].kb-menu-popover:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+@supports (position-area: block-end) {
+  [popover].kb-menu-popover:not(.kb-submenu-popover) {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  [popover].kb-menu-popover[data-source="button"]:not(.kb-submenu-popover) {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+
+  [focusgroup~="menu"] > [popover].kb-submenu-popover {
+    position-area: inline-end span-block-end;
+    position-try-fallbacks: flip-inline, flip-block, --kb-menu-below;
+  }
+
+  @position-try --kb-menu-below {
+    position-area: block-end span-inline-end;
+    margin-inline-start: 0.75rem;
+    min-inline-size: 0;
+    max-inline-size: calc(100% - 0.75rem);
+  }
+}
+
+@supports not (position-area: block-end) {
+  [popover].kb-menu-popover {
+    position: fixed;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [popover].kb-menu-popover {
+    opacity: 0;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.14s;
+    transition-behavior: allow-discrete;
+
+    @supports selector(:popover-open) {
+      translate: 0 -0.25rem;
+    }
+  }
+
+  [popover].kb-menu-popover:popover-open {
+    opacity: 1;
+    transition-duration: 0.1s;
+
+    @supports selector(:popover-open) {
+      translate: 0 0;
+    }
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+  }
+}
+
+/* Safe diagonal hover triangle for submenus (modern-web-guidance: menu) */
+[focusgroup~="menu"] > [popover].kb-submenu-popover {
+  overflow: visible;
+
+  &[data-bridge]::before {
+    content: "";
+    position: absolute;
+    inset: -100vh -100vw;
+    --bridge-slack: 5px;
+    --bridge-side: sign(var(--pointer-x, 1px));
+    --bridge-edge: calc(50% + var(--bridge-side) * (50% - 100vw));
+    --bridge-apex: calc(
+      100vw + var(--pointer-x, 0px) + var(--bridge-side) * var(--bridge-slack)
+    );
+    clip-path: polygon(
+      var(--bridge-apex) calc(100vh + var(--pointer-y, 0px) - var(--bridge-slack)),
+      var(--bridge-edge) 100vh,
+      var(--bridge-edge) calc(100% - 100vh),
+      var(--bridge-apex) calc(100vh + var(--pointer-y, 0px) + var(--bridge-slack))
+    );
+  }
+}
+
+@supports not (width: calc(sign(1px) * 1px)) {
+  [focusgroup~="menu"] > [popover].kb-submenu-popover[data-bridge]::before {
+    --bridge-edge: clamp(100vw, 50% + var(--pointer-x, 0px) * 1000000, 100% - 100vw);
+    --bridge-apex: calc(
+      100vw + var(--pointer-x, 0px) +
+        clamp(
+          -1 * var(--bridge-slack),
+          var(--pointer-x, 0px) * 1000000,
+          var(--bridge-slack)
+        )
+    );
+  }
+}
+
+[focusgroup~="menu"].kb-menu-group {
+  --menu-icon-size: 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0.3rem;
+}
+
+[focusgroup~="menu"].kb-menu-group > hr {
+  margin: 0.25rem 0.2rem;
+  border: 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+[focusgroup~="menu"].kb-menu-group > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  padding: 0.42rem 0.6rem;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #334155;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+[focusgroup~="menu"].kb-menu-group > button:hover {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+[focusgroup~="menu"].kb-menu-group > button:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: -2px;
+  background-color: #eef2ff;
+  color: #312e81;
+}
+
+[focusgroup~="menu"].kb-menu-group > button.kb-menu-danger {
+  color: #dc2626;
+}
+
+[focusgroup~="menu"].kb-menu-group > button.kb-menu-danger:hover {
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
+[focusgroup~="menu"].kb-menu-group > button.kb-menu-danger:focus-visible {
+  background-color: #fef2f2;
+  outline-color: #dc2626;
+}
+
+/* Checkable menuitemcheckbox checkmark slot with empty alt text (`""`) so AT does not double-announce */
+[focusgroup~="menu"].kb-menu-group > button[role="menuitemcheckbox"]::before {
+  content: "";
+  flex: none;
+  inline-size: var(--menu-icon-size);
+  font-weight: 700;
+  color: #4f46e5;
+  text-align: center;
+}
+
+[focusgroup~="menu"].kb-menu-group > button[role="menuitemcheckbox"][aria-checked="true"]::before {
+  content: "✓" / "";
+}
+
+[focusgroup~="menu"].kb-menu-group .kb-menu-hint {
+  margin-inline-start: auto;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
 /* Solid swatch progressive contrast enhancement (modern-web-guidance: contrast-color) */
 .dynamic-swatch-fg {
   color: #ffffff;

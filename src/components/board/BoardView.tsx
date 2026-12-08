@@ -23,13 +23,20 @@ import {
   isBoardFilterActive,
 } from '../../domain/filterRules';
 import { sortByOrder } from '../../domain/orderRules';
-import { isCardArchived, type Board, type Tag } from '../../domain/types';
+import { getAvailableTagsForBoard } from '../../domain/tagRules';
+import {
+  isCardArchived,
+  type Board,
+  type Card,
+  type Tag,
+} from '../../domain/types';
 import { useKanban } from '../../state/useKanban';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineTextInput } from '../ui/InlineTextInput';
 import { ArchiveModal } from './ArchiveModal';
 import { BoardFilterBar } from './BoardFilterBar';
 import { BoardHeader } from './BoardHeader';
-import { KanbanCard } from './KanbanCard';
+import { KanbanCard, type KanbanCardActions } from './KanbanCard';
 import { KanbanLine } from './KanbanLine';
 
 export interface BoardViewProps {
@@ -58,11 +65,14 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     tempExemptCardIds,
     dispatch,
     openCardModal,
+    openTagManagement,
     createInlineCardAtTop,
+    duplicateCard,
   } = useKanban();
 
   const [isAddingLine, setIsAddingLine] = useState(false);
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
+  const [pendingDeleteCard, setPendingDeleteCard] = useState<Card | null>(null);
   const [activeDragCardId, setActiveDragCardId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -90,6 +100,11 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const boardLines = useMemo(
     () => sortByOrder(data.lines.filter((l) => l.boardId === board.id)),
     [data.lines, board.id],
+  );
+
+  const availableBoardTags = useMemo(
+    () => getAvailableTagsForBoard(data.tags, board.workspaceId, board.id),
+    [data.tags, board.workspaceId, board.id],
   );
 
   const allBoardCards = useMemo(
@@ -228,6 +243,48 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
 
   const lineSortableIds = boardLines.map((l) => `line:${l.id}`);
 
+  const cardActions = useMemo<KanbanCardActions>(
+    () => ({
+      availableTags: availableBoardTags,
+      boardLines,
+      onRenameCard: (cardId, title) =>
+        dispatch({ type: 'UPDATE_CARD', cardId, patch: { title } }),
+      onDuplicateCard: (cardId) => {
+        duplicateCard(cardId);
+      },
+      onToggleCardTag: (cardId, tagId) => {
+        const target = allBoardCards.find((c) => c.id === cardId);
+        if (!target) return;
+        const hasTag = target.tagIds.includes(tagId);
+        const nextTagIds = hasTag
+          ? target.tagIds.filter((id) => id !== tagId)
+          : [...target.tagIds, tagId];
+        dispatch({
+          type: 'UPDATE_CARD',
+          cardId,
+          patch: { tagIds: nextTagIds },
+        });
+      },
+      onOpenTagManagement: openTagManagement,
+      onMoveCardToLine: (cardId, targetLineId) =>
+        dispatch({
+          type: 'MOVE_OR_REORDER_CARD',
+          activeCardId: cardId,
+          targetLineId,
+        }),
+      onArchiveCard: (cardId) => dispatch({ type: 'ARCHIVE_CARD', cardId }),
+      onRequestDeleteCard: (targetCard) => setPendingDeleteCard(targetCard),
+    }),
+    [
+      availableBoardTags,
+      boardLines,
+      allBoardCards,
+      dispatch,
+      duplicateCard,
+      openTagManagement,
+    ],
+  );
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <BoardHeader
@@ -290,6 +347,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                     isFilterActive={filterActive}
                     compactView={board.compactView}
                     tagMap={tagMap}
+                    cardActions={cardActions}
                     onCreateCardAtTop={(lineId, title) => {
                       createInlineCardAtTop(board.id, lineId, title);
                     }}
@@ -368,6 +426,24 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         onClearArchive={() =>
           dispatch({ type: 'CLEAR_ARCHIVED_CARDS', boardId: board.id })
         }
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteCard !== null}
+        title="카드 삭제"
+        description={
+          pendingDeleteCard
+            ? `"${pendingDeleteCard.title}" 카드를 삭제하시겠습니까? 카드 내용과 체크리스트가 모두 영구 삭제됩니다.`
+            : ''
+        }
+        confirmLabel="카드 삭제"
+        onCancel={() => setPendingDeleteCard(null)}
+        onConfirm={() => {
+          if (pendingDeleteCard) {
+            dispatch({ type: 'DELETE_CARD', cardId: pendingDeleteCard.id });
+          }
+          setPendingDeleteCard(null);
+        }}
       />
     </div>
   );

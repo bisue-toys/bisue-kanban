@@ -16,7 +16,7 @@ import {
 import type { Card, Line, Tag } from '../../domain/types';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineTextInput } from '../ui/InlineTextInput';
-import { KanbanCard } from './KanbanCard';
+import { KanbanCard, type KanbanCardActions } from './KanbanCard';
 
 export interface KanbanLineProps {
   readonly line: Line;
@@ -25,6 +25,7 @@ export interface KanbanLineProps {
   readonly isFilterActive: boolean;
   readonly compactView: boolean;
   readonly tagMap: ReadonlyMap<string, Tag>;
+  readonly cardActions: KanbanCardActions;
   readonly onCreateCardAtTop: (lineId: string, title: string) => void;
   readonly onOpenCard: (cardId: string) => void;
   readonly onRenameLine: (lineId: string, title: string) => void;
@@ -40,6 +41,7 @@ export function KanbanLine({
   isFilterActive,
   compactView,
   tagMap,
+  cardActions,
   onCreateCardAtTop,
   onOpenCard,
   onRenameLine,
@@ -247,6 +249,7 @@ export function KanbanLine({
                 tagMap={tagMap}
                 compactView={compactView}
                 onClick={onOpenCard}
+                actions={cardActions}
                 dataTour={
                   isFirstLine && idx === 0 ? 'board-first-card' : undefined
                 }
