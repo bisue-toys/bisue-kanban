@@ -384,17 +384,16 @@ export function kanbanReducer(
       if (!deletedLine) return state;
 
       const remainingLines = state.lines.filter((l) => l.id !== action.lineId);
-      const fallbackBoardLine = sortByOrder(
-        remainingLines.filter((l) => l.boardId === deletedLine.boardId),
-      )[0];
 
+      // Keep archived cards' original deleted `lineId` intact while recording `archivedFromLineTitle`
+      // so ArchiveModal accurately displays "<원래 라인명> (삭제됨 → 첫 라인으로 복원)" and
+      // RESTORE_ARCHIVED_CARD dynamically restores to whatever line is first at restoration time.
       const nextCards = state.cards
         .filter((c) => c.lineId !== action.lineId || isCardArchived(c))
         .map((c) => {
           if (c.lineId === action.lineId && isCardArchived(c)) {
             return {
               ...c,
-              lineId: fallbackBoardLine ? fallbackBoardLine.id : c.lineId,
               archivedFromLineTitle:
                 c.archivedFromLineTitle ?? deletedLine.title,
             };

@@ -103,12 +103,27 @@ export async function writeBackupJsonToHandle(
   data: KanbanData,
   nowIso: string = new Date().toISOString(),
 ): Promise<string> {
-  const envelope = createBackupEnvelope(data, nowIso);
-  const serialized = JSON.stringify(envelope, null, 2);
-  const writable = await handle.createWritable();
-  await writable.write(serialized);
-  await writable.close();
-  return nowIso;
+  const performWrite = async () => {
+    const envelope = createBackupEnvelope(data, nowIso);
+    const serialized = JSON.stringify(envelope, null, 2);
+    const writable = await handle.createWritable();
+    await writable.write(serialized);
+    await writable.close();
+    return nowIso;
+  };
+
+  if (
+    typeof navigator !== 'undefined' &&
+    'locks' in navigator &&
+    typeof navigator.locks?.request === 'function'
+  ) {
+    return await navigator.locks.request(
+      'bisue-kanban:local-file-sync',
+      performWrite,
+    );
+  }
+
+  return await performWrite();
 }
 
 export interface AutoWriterCallbacks {

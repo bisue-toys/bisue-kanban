@@ -13,9 +13,18 @@ const LOCAL_FILE_HANDLE_KEY = 'bisue-kanban:v1:local-file-handle';
 let memoryFallbackData: KanbanData | null = null;
 let memoryFallbackFileHandle: unknown = null;
 
-function openKanbanDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+let queuedSnapshot: KanbanData | null = null;
+let writeDrainPromise: Promise<void> | null = null;
+
+function getKanbanDatabase(): Promise<IDBDatabase> {
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
+
+  cachedDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      cachedDbPromise = null;
       reject(new Error('IndexedDB is not available in this environment.'));
       return;
     }
@@ -29,15 +38,45 @@ function openKanbanDatabase(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        cachedDbPromise = null;
+      };
+      db.onclose = () => {
+        cachedDbPromise = null;
+      };
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      cachedDbPromise = null;
       reject(request.error ?? new Error('Failed to open IndexedDB.'));
+    };
+  });
+
+  return cachedDbPromise;
+}
+
+async function writeSingleSnapshotToDb(snapshot: KanbanData): Promise<void> {
+  const db = await getKanbanDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.put(snapshot, PRIMARY_RECORD_KEY);
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () =>
+      reject(tx.error ?? new Error('Failed to write IndexedDB snapshot.'));
+    tx.onabort = () =>
+      reject(tx.error ?? new Error('IndexedDB snapshot transaction aborted.'));
   });
 }
 
 export async function loadKanbanSnapshot(): Promise<KanbanData | null> {
   try {
-    const db = await openKanbanDatabase();
+    const db = await getKanbanDatabase();
     return await new Promise<KanbanData | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -48,40 +87,55 @@ export async function loadKanbanSnapshot(): Promise<KanbanData | null> {
         resolve(result ?? null);
       };
       getReq.onerror = () =>
-        reject(getReq.error ?? new Error('Failed to read IndexedDB snapshot.'));
-      tx.oncomplete = () => db.close();
+        reject(
+          getReq.error ?? new Error('Failed to read IndexedDB snapshot.'),
+        );
     });
   } catch {
     return memoryFallbackData;
   }
 }
 
+/**
+ * Strictly serialized latest-wins IndexedDB snapshot writer.
+ * Coalesces rapid concurrent writes onto a single sequential transaction loop
+ * so an older slow write can never overwrite a newer state snapshot.
+ */
 export async function saveKanbanSnapshot(data: KanbanData): Promise<void> {
   memoryFallbackData = data;
-  try {
-    const db = await openKanbanDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(data, PRIMARY_RECORD_KEY);
+  queuedSnapshot = data;
 
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error ?? new Error('Failed to write IndexedDB snapshot.'));
-      };
-    });
-  } catch {
-    // Graceful degradation to in-memory snapshot when storage is restricted
+  if (writeDrainPromise) {
+    return writeDrainPromise;
   }
+
+  writeDrainPromise = (async () => {
+    try {
+      while (queuedSnapshot !== null) {
+        const target = queuedSnapshot;
+        queuedSnapshot = null;
+        try {
+          await writeSingleSnapshotToDb(target);
+        } catch {
+          // Graceful degradation to in-memory snapshot when storage is restricted
+          cachedDbPromise = null;
+        }
+      }
+    } finally {
+      writeDrainPromise = null;
+    }
+  })();
+
+  return writeDrainPromise;
+}
+
+export function isSnapshotWriteInFlight(): boolean {
+  return writeDrainPromise !== null || queuedSnapshot !== null;
 }
 
 export async function loadStoredFileHandle<T = unknown>(): Promise<T | null> {
   try {
-    const db = await openKanbanDatabase();
+    const db = await getKanbanDatabase();
     return await new Promise<T | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -93,7 +147,6 @@ export async function loadStoredFileHandle<T = unknown>(): Promise<T | null> {
       };
       getReq.onerror = () =>
         reject(getReq.error ?? new Error('Failed to read stored file handle.'));
-      tx.oncomplete = () => db.close();
     });
   } catch {
     return (memoryFallbackFileHandle as T | null) ?? null;
@@ -105,20 +158,15 @@ export async function saveStoredFileHandle<T = unknown>(
 ): Promise<void> {
   memoryFallbackFileHandle = handle;
   try {
-    const db = await openKanbanDatabase();
+    const db = await getKanbanDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       store.put(handle, LOCAL_FILE_HANDLE_KEY);
 
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () =>
         reject(tx.error ?? new Error('Failed to save file handle.'));
-      };
     });
   } catch {
     // Ignore restricted IndexedDB structured clone failure
@@ -128,20 +176,15 @@ export async function saveStoredFileHandle<T = unknown>(
 export async function clearStoredFileHandle(): Promise<void> {
   memoryFallbackFileHandle = null;
   try {
-    const db = await openKanbanDatabase();
+    const db = await getKanbanDatabase();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       store.delete(LOCAL_FILE_HANDLE_KEY);
 
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () =>
         reject(tx.error ?? new Error('Failed to clear file handle.'));
-      };
     });
   } catch {
     // Ignore restricted storage failure

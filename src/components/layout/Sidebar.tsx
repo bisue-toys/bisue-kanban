@@ -709,7 +709,13 @@ export function Sidebar() {
       <ConfirmDialog
         open={pendingConfirm?.kind === 'import-json'}
         title="JSON 백업 데이터 복원"
-        description="기존 브라우저 데이터가 선택한 JSON 백업 파일의 내용으로 모두 교체됩니다. 계속하시겠습니까?"
+        description={
+          localFileSync.fileName &&
+          (localFileSync.status === 'synced' ||
+            localFileSync.status === 'syncing')
+            ? `기존 브라우저 데이터가 선택한 JSON 백업 파일의 내용으로 모두 교체되며, 현재 자동 연결된 로컬 파일("${localFileSync.fileName}")에도 복원된 데이터가 동기화됩니다. 계속하시겠습니까?`
+            : '기존 브라우저 데이터가 선택한 JSON 백업 파일의 내용으로 모두 교체됩니다. 계속하시겠습니까?'
+        }
         confirmLabel="전체 덮어쓰기"
         variant="primary"
         onCancel={() => setPendingConfirm(null)}

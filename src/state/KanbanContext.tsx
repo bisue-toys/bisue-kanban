@@ -45,6 +45,7 @@ import {
 } from '../domain/urlRouter';
 import {
   clearStoredFileHandle,
+  isSnapshotWriteInFlight,
   loadKanbanSnapshot,
   loadStoredFileHandle,
   saveKanbanSnapshot,
@@ -148,7 +149,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     errorMessage: null,
   }));
 
-  const isRemoteReloadRef = useRef(false);
+  const lastRemoteSnapshotRef = useRef<KanbanData | null>(null);
+  const tabBroadcastTimerRef = useRef<number | null>(null);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
   const exposedData = useMemo(
     () => (isTutorialOpen ? createTutorialPreviewKanbanData(data) : data),
@@ -231,12 +233,12 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       let actualData: KanbanData;
       if (stored) {
         actualData = stored;
-        isRemoteReloadRef.current = true;
+        lastRemoteSnapshotRef.current = stored;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: stored });
       } else {
         const seeded = createInitialKanbanData();
         actualData = seeded;
-        isRemoteReloadRef.current = true;
+        lastRemoteSnapshotRef.current = seeded;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: seeded });
         await saveKanbanSnapshot(seeded);
       }
@@ -284,6 +286,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
               lastSyncedAt: null,
               errorMessage: null,
             });
+            // Reconcile any pre-reload or sibling-tab changes into the linked local JSON file
+            autoFileWriterRef.current?.scheduleWrite(storedHandle, actualData);
           } else {
             isFileSyncGrantedRef.current = false;
             setLocalFileSync({
@@ -300,9 +304,12 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     void hydrate();
 
     const syncController = createTabSyncController(() => {
+      if (isSnapshotWriteInFlight()) {
+        return;
+      }
       void loadKanbanSnapshot().then((latest) => {
-        if (!cancelled && latest) {
-          isRemoteReloadRef.current = true;
+        if (!cancelled && latest && !isSnapshotWriteInFlight()) {
+          lastRemoteSnapshotRef.current = latest;
           rawDispatch({ type: 'REPLACE_ALL_DATA', data: latest });
         }
       });
@@ -312,6 +319,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       cancelled = true;
       syncController.dispose();
+      if (tabBroadcastTimerRef.current !== null) {
+        window.clearTimeout(tabBroadcastTimerRef.current);
+      }
       autoFileWriterRef.current?.cancelPending();
     };
   }, [initialPrefs.activeBoardId]);
@@ -348,18 +358,23 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     };
   }, [isHydrated]);
 
-  // Persist local mutations to IndexedDB and broadcast to sibling tabs
+  // Persist local mutations to IndexedDB, broadcast to sibling tabs, and keep linked local JSON file synced
   useEffect(() => {
     if (!isHydrated) return;
 
-    if (isRemoteReloadRef.current) {
-      isRemoteReloadRef.current = false;
-      return;
-    }
+    const isExactRemoteSnapshot = lastRemoteSnapshotRef.current === data;
 
-    void saveKanbanSnapshot(data).then(() => {
-      tabSyncRef.current?.notifyDataSaved();
-    });
+    if (!isExactRemoteSnapshot) {
+      void saveKanbanSnapshot(data).then(() => {
+        if (tabBroadcastTimerRef.current !== null) {
+          window.clearTimeout(tabBroadcastTimerRef.current);
+        }
+        tabBroadcastTimerRef.current = window.setTimeout(() => {
+          tabBroadcastTimerRef.current = null;
+          tabSyncRef.current?.notifyDataSaved();
+        }, 120);
+      });
+    }
 
     if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
       autoFileWriterRef.current?.scheduleWrite(
@@ -577,6 +592,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         `bisue-kanban-auto-${getTodayLocalIso()}.json`,
       );
       if (!handle) return;
+
+      autoFileWriterRef.current?.cancelPending();
 
       const perm = await requestFileReadWritePermission(handle);
       if (perm !== 'granted') {

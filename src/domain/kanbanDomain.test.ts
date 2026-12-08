@@ -451,12 +451,15 @@ describe('kanbanReducer & backupSchema', () => {
     expect(Boolean(archivedCard.archivedAt)).toBe(true);
     expect(archivedCard.archivedFromLineTitle).toBe(originLine.title);
 
-    // 2. Delete original line — archived card remains preserved in board archive
+    // 2. Delete original line — archived card remains preserved with its deleted lineId so Archive UI knows original line was deleted
     state = kanbanReducer(state, {
       type: 'DELETE_LINE',
       lineId: originLine.id,
     });
-    expect(state.cards.some((c) => c.id === targetCard.id)).toBe(true);
+    const afterLineDelete = state.cards.find((c) => c.id === targetCard.id)!;
+    expect(afterLineDelete).toBeDefined();
+    expect(afterLineDelete.lineId).toBe(originLine.id);
+    expect(afterLineDelete.archivedFromLineTitle).toBe(originLine.title);
 
     // 3. Round-trip backup JSON with archived card
     const envelope = createBackupEnvelope(state, '2026-12-09T00:00:00Z');
