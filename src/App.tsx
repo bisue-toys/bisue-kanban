@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import { BoardView } from './components/board/BoardView';
 import { Sidebar } from './components/layout/Sidebar';
+import { TagManagementView } from './components/tags/TagManagementView';
 import { createId } from './domain/id';
 import { KanbanProvider } from './state/KanbanContext';
 import { useKanban } from './state/useKanban';
@@ -31,9 +32,7 @@ function KanbanWorkspaceShell() {
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {activeView === 'tags' ? (
-          <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">
-            태그 관리 화면을 준비 중입니다.
-          </div>
+          <TagManagementView />
         ) : activeBoard ? (
           <BoardView board={activeBoard} />
         ) : (
