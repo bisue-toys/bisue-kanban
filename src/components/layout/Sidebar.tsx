@@ -1,0 +1,516 @@
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Kanban,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Plus,
+  Tag as TagIcon,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import {
+  createBackupEnvelope,
+  validateAndParseBackupJson,
+} from '../../domain/backupSchema';
+import { getTodayLocalIso } from '../../domain/filterRules';
+import { createId } from '../../domain/id';
+import { sortByOrder } from '../../domain/orderRules';
+import type { Board, KanbanData, Workspace } from '../../domain/types';
+import { useKanban } from '../../state/useKanban';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { InlineTextInput } from '../ui/InlineTextInput';
+
+type PendingConfirm =
+  | { readonly kind: 'delete-workspace'; readonly workspace: Workspace }
+  | { readonly kind: 'delete-board'; readonly board: Board }
+  | { readonly kind: 'import-json'; readonly nextData: KanbanData };
+
+export function Sidebar() {
+  const {
+    data,
+    activeView,
+    activeBoardId,
+    sidebarCollapsed,
+    dispatch,
+    selectBoard,
+    openTagManagement,
+    toggleSidebarCollapsed,
+    resetBoardFilter,
+  } = useKanban();
+
+  const [isAddingWorkspace, setIsAddingWorkspace] = useState(false);
+  const [editingWorkspaceId, setEditingWorkspaceId] = useState<string | null>(
+    null,
+  );
+  const [addingBoardForWsId, setAddingBoardForWsId] = useState<string | null>(
+    null,
+  );
+  const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
+    null,
+  );
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const orderedWorkspaces = sortByOrder(data.workspaces);
+
+  const handleExportJson = () => {
+    const envelope = createBackupEnvelope(data);
+    const jsonString = JSON.stringify(envelope, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `bisue-kanban-backup-${getTodayLocalIso()}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setImportError(null);
+    const rawText = await file.text();
+    const parsed = validateAndParseBackupJson(rawText);
+
+    if (!parsed.ok) {
+      setImportError(parsed.error);
+      return;
+    }
+
+    setPendingConfirm({ kind: 'import-json', nextData: parsed.data });
+  };
+
+  if (sidebarCollapsed) {
+    return (
+      <aside className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3">
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+            <Kanban className="h-4 w-4" />
+          </div>
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            title="사이드바 펼치기"
+            aria-label="사이드바 펼치기"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={openTagManagement}
+            title="태그 관리"
+            aria-label="태그 관리"
+            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+              activeView === 'tags'
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <TagIcon className="h-4 w-4" />
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <>
+      <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+        {/* Brand Header */}
+        <div className="flex h-14.5 shrink-0 items-center justify-between border-b border-slate-100 px-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+              <Kanban className="h-4 w-4" />
+            </div>
+            <span className="text-[14.5px] font-bold tracking-tight text-slate-900">
+              Kanban Workspace
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={toggleSidebarCollapsed}
+            title="사이드바 접기"
+            aria-label="사이드바 접기"
+            className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Workspaces & Boards Tree */}
+        <div className="flex-1 overflow-y-auto px-3 py-4">
+          <div className="mb-2.5 flex items-center justify-between px-1.5">
+            <span className="text-[11px] font-bold text-slate-500">
+              워크스페이스
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsAddingWorkspace(true)}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+            >
+              <Plus className="h-3 w-3" />
+              <span>추가</span>
+            </button>
+          </div>
+
+          {isAddingWorkspace ? (
+            <div className="mb-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2">
+              <InlineTextInput
+                placeholder="새 워크스페이스 이름..."
+                onSave={(name) => {
+                  const newBoardId = createId('bd');
+                  dispatch({
+                    type: 'ADD_WORKSPACE',
+                    name,
+                    initialBoardId: newBoardId,
+                  });
+                  selectBoard(newBoardId);
+                  setIsAddingWorkspace(false);
+                }}
+                onCancel={() => setIsAddingWorkspace(false)}
+              />
+            </div>
+          ) : null}
+
+          {orderedWorkspaces.length === 0 && !isAddingWorkspace ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-6 text-center text-xs text-slate-500">
+              등록된 워크스페이스가 없습니다.
+              <button
+                type="button"
+                onClick={() => setIsAddingWorkspace(true)}
+                className="mt-2 block w-full rounded-lg bg-indigo-600 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                + 새 워크스페이스 추가
+              </button>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-2.5">
+            {orderedWorkspaces.map((ws) => {
+              const wsBoards = sortByOrder(
+                data.boards.filter((b) => b.workspaceId === ws.id),
+              );
+              const isEditingWs = editingWorkspaceId === ws.id;
+
+              return (
+                <div
+                  key={ws.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50/80 p-1.5"
+                >
+                  <div className="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5">
+                    {isEditingWs ? (
+                      <InlineTextInput
+                        initialValue={ws.name}
+                        restoreInitialWhenEmpty
+                        onSave={(name) => {
+                          dispatch({
+                            type: 'RENAME_WORKSPACE',
+                            workspaceId: ws.id,
+                            name,
+                          });
+                          setEditingWorkspaceId(null);
+                        }}
+                        onCancel={() => setEditingWorkspaceId(null)}
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            dispatch({
+                              type: 'TOGGLE_WORKSPACE_COLLAPSE',
+                              workspaceId: ws.id,
+                            })
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-bold text-slate-900"
+                        >
+                          {ws.collapsed ? (
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          )}
+                          <span className="truncate">{ws.name}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-1 text-slate-400 opacity-80 transition-opacity group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => setEditingWorkspaceId(ws.id)}
+                            title="워크스페이스 이름 수정"
+                            aria-label={`${ws.name} 이름 수정`}
+                            className="rounded p-1 hover:bg-slate-200/70 hover:text-slate-700"
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingConfirm({
+                                kind: 'delete-workspace',
+                                workspace: ws,
+                              })
+                            }
+                            title="워크스페이스 삭제"
+                            aria-label={`${ws.name} 삭제`}
+                            className="rounded p-1 hover:bg-red-50 hover:text-red-600"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {!ws.collapsed ? (
+                    <div className="mt-1 flex flex-col gap-0.5 pl-3">
+                      {wsBoards.map((board) => {
+                        const isBoardSelected =
+                          activeView === 'board' && activeBoardId === board.id;
+                        const isEditingBoard = editingBoardId === board.id;
+
+                        if (isEditingBoard) {
+                          return (
+                            <div key={board.id} className="px-1 py-0.5">
+                              <InlineTextInput
+                                initialValue={board.name}
+                                restoreInitialWhenEmpty
+                                onSave={(name) => {
+                                  dispatch({
+                                    type: 'RENAME_BOARD',
+                                    boardId: board.id,
+                                    name,
+                                  });
+                                  setEditingBoardId(null);
+                                }}
+                                onCancel={() => setEditingBoardId(null)}
+                              />
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={board.id}
+                            className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors ${
+                              isBoardSelected
+                                ? 'bg-indigo-50 font-bold text-indigo-700'
+                                : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => selectBoard(board.id)}
+                              className="min-w-0 flex-1 truncate text-left"
+                            >
+                              {board.name}
+                            </button>
+                            <div
+                              className={`ml-1 flex shrink-0 items-center gap-0.5 transition-opacity ${
+                                isBoardSelected
+                                  ? 'opacity-90'
+                                  : 'opacity-0 group-hover:opacity-100'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingBoardId(board.id);
+                                }}
+                                title="보드 이름 수정"
+                                aria-label={`${board.name} 이름 수정`}
+                                className="rounded p-1 hover:bg-white/80"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPendingConfirm({
+                                    kind: 'delete-board',
+                                    board,
+                                  });
+                                }}
+                                title="보드 삭제"
+                                aria-label={`${board.name} 삭제`}
+                                className="rounded p-1 hover:bg-red-50 hover:text-red-600"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {addingBoardForWsId === ws.id ? (
+                        <div className="px-1 py-1">
+                          <InlineTextInput
+                            placeholder="새 보드 이름..."
+                            onSave={(name) => {
+                              const newBoardId = createId('bd');
+                              dispatch({
+                                type: 'ADD_BOARD',
+                                id: newBoardId,
+                                workspaceId: ws.id,
+                                name,
+                              });
+                              selectBoard(newBoardId);
+                              setAddingBoardForWsId(null);
+                            }}
+                            onCancel={() => setAddingBoardForWsId(null)}
+                          />
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAddingBoardForWsId(ws.id)}
+                          className="mt-0.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>새 보드 추가</span>
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Sticky Footer: Tag Management & JSON Backup/Restore */}
+        <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-white p-3">
+          <button
+            type="button"
+            onClick={openTagManagement}
+            className={`flex items-center justify-between rounded-lg border px-3 py-2 text-[13px] font-semibold shadow-2xs transition-colors ${
+              activeView === 'tags'
+                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <TagIcon className="h-3.5 w-3.5" />
+              <span>태그 관리</span>
+            </span>
+            <span className="text-[11px] font-medium text-slate-500">
+              전역 · WS · 보드
+            </span>
+          </button>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="mb-1.5 text-[11px] font-semibold text-slate-500">
+              브라우저 데이터 백업 · 복원
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="flex flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white py-1.5 text-[10.5px] font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+              >
+                <Download className="h-3 w-3" />
+                <span>JSON 내보내기</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white py-1.5 text-[10.5px] font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+              >
+                <Upload className="h-3 w-3" />
+                <span>JSON 가져오기</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  void handleFileChange(e);
+                }}
+                className="hidden"
+              />
+            </div>
+            {importError ? (
+              <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-700">
+                {importError}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+
+      {/* Confirmation Dialogs */}
+      <ConfirmDialog
+        open={pendingConfirm?.kind === 'delete-workspace'}
+        title="워크스페이스 삭제"
+        description={
+          pendingConfirm?.kind === 'delete-workspace'
+            ? `"${pendingConfirm.workspace.name}" 워크스페이스를 삭제하시겠습니까? 하위 보드, 라인, 카드 및 해당 범위의 태그가 모두 함께 삭제됩니다.`
+            : ''
+        }
+        confirmLabel="함께 삭제"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (pendingConfirm?.kind === 'delete-workspace') {
+            dispatch({
+              type: 'DELETE_WORKSPACE',
+              workspaceId: pendingConfirm.workspace.id,
+            });
+          }
+          setPendingConfirm(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingConfirm?.kind === 'delete-board'}
+        title="보드 삭제"
+        description={
+          pendingConfirm?.kind === 'delete-board'
+            ? `"${pendingConfirm.board.name}" 보드를 삭제하시겠습니까? 보드 내 모든 라인, 카드 및 보드 전용 태그가 함께 삭제됩니다.`
+            : ''
+        }
+        confirmLabel="함께 삭제"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (pendingConfirm?.kind === 'delete-board') {
+            dispatch({
+              type: 'DELETE_BOARD',
+              boardId: pendingConfirm.board.id,
+            });
+          }
+          setPendingConfirm(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingConfirm?.kind === 'import-json'}
+        title="JSON 백업 데이터 복원"
+        description="기존 브라우저 데이터가 선택한 JSON 백업 파일의 내용으로 모두 교체됩니다. 계속하시겠습니까?"
+        confirmLabel="전체 덮어쓰기"
+        variant="primary"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          if (pendingConfirm?.kind === 'import-json') {
+            dispatch({
+              type: 'REPLACE_ALL_DATA',
+              data: pendingConfirm.nextData,
+            });
+            resetBoardFilter();
+          }
+          setPendingConfirm(null);
+        }}
+      />
+    </>
+  );
+}
