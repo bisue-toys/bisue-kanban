@@ -200,6 +200,20 @@ export function resetInitialSetupCompletion(
   }
 }
 
+export function isPristineInitialWorkspace(data: {
+  readonly workspaces: readonly unknown[];
+  readonly boards: readonly unknown[];
+  readonly cards: readonly unknown[];
+  readonly tags: readonly unknown[];
+}): boolean {
+  return (
+    data.workspaces.length === 1 &&
+    data.boards.length === 1 &&
+    data.cards.length === 0 &&
+    data.tags.length === 0
+  );
+}
+
 /**
  * Determines whether the post-tutorial Initial Setup Wizard should open
  * automatically after the tutorial ends or is skipped.
@@ -207,12 +221,19 @@ export function resetInitialSetupCompletion(
  */
 export function shouldAutoOpenInitialSetup(params: {
   readonly initialSetupCompleted: boolean;
-  readonly cardCount: number;
-  readonly tagCount: number;
+  readonly isPristineWorkspace: boolean;
 }): boolean {
-  return (
-    !params.initialSetupCompleted &&
-    params.cardCount === 0 &&
-    params.tagCount === 0
-  );
+  return !params.initialSetupCompleted && params.isPristineWorkspace;
+}
+
+/**
+ * Determines whether manually starting Initial Setup must precede with
+ * a full site data reset (whenever initial setup was already completed/skipped
+ * or the workspace is no longer completely empty).
+ */
+export function requiresResetBeforeManualInitialSetup(params: {
+  readonly initialSetupCompleted: boolean;
+  readonly isPristineWorkspace: boolean;
+}): boolean {
+  return params.initialSetupCompleted || !params.isPristineWorkspace;
 }

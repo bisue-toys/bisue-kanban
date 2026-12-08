@@ -34,6 +34,7 @@ type PendingConfirm =
   | { readonly kind: 'delete-workspace'; readonly workspace: Workspace }
   | { readonly kind: 'delete-board'; readonly board: Board }
   | { readonly kind: 'import-json'; readonly nextData: KanbanData }
+  | { readonly kind: 'reset-for-initial-setup' }
   | { readonly kind: 'reset-all-data' };
 
 export function Sidebar() {
@@ -42,6 +43,7 @@ export function Sidebar() {
     activeView,
     activeBoardId,
     sidebarCollapsed,
+    requiresResetForInitialSetup,
     localFileSync,
     dispatch,
     selectBoard,
@@ -49,6 +51,7 @@ export function Sidebar() {
     toggleSidebarCollapsed,
     startTutorial,
     openInitialSetup,
+    resetAndStartInitialSetup,
     resetAllSiteData,
     resetBoardFilter,
     connectLocalSyncFile,
@@ -102,64 +105,69 @@ export function Sidebar() {
     setPendingConfirm({ kind: 'import-json', nextData: parsed.data });
   };
 
-  if (sidebarCollapsed) {
-    return (
-      <aside className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3">
-        <div className="flex flex-col items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-            <Kanban className="h-4 w-4" />
-          </div>
-          <button
-            type="button"
-            onClick={toggleSidebarCollapsed}
-            title="사이드바 펼치기"
-            aria-label="사이드바 펼치기"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex flex-col items-center gap-2">
-          <button
-            type="button"
-            onClick={openInitialSetup}
-            title="초기 설정 도우미"
-            aria-label="초기 설정 도우미"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
-          >
-            <Wand2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={startTutorial}
-            title="튜토리얼 다시 보기"
-            aria-label="튜토리얼 다시 보기"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
-          >
-            <HelpCircle className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={openTagManagement}
-            title="태그 관리"
-            aria-label="태그 관리"
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
-              activeView === 'tags'
-                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <TagIcon className="h-4 w-4" />
-          </button>
-        </div>
-      </aside>
-    );
-  }
+  const handleManualInitialSetupClick = () => {
+    if (requiresResetForInitialSetup) {
+      setPendingConfirm({ kind: 'reset-for-initial-setup' });
+    } else {
+      openInitialSetup();
+    }
+  };
 
   return (
     <>
-      <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+      {sidebarCollapsed ? (
+        <aside className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3">
+          <div className="flex flex-col items-center gap-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
+              <Kanban className="h-4 w-4" />
+            </div>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title="사이드바 펼치기"
+              aria-label="사이드바 펼치기"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualInitialSetupClick}
+              title="초기 설정 (전체 초기화 후 진행)"
+              aria-label="초기 설정"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
+            >
+              <Wand2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={startTutorial}
+              title="튜토리얼 다시 보기"
+              aria-label="튜토리얼 다시 보기"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={openTagManagement}
+              title="태그 관리"
+              aria-label="태그 관리"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                activeView === 'tags'
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <TagIcon className="h-4 w-4" />
+            </button>
+          </div>
+        </aside>
+      ) : (
+        <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
         {/* Brand Header */}
         <div className="flex h-14.5 shrink-0 items-center justify-between border-b border-slate-100 px-4">
           <div className="flex items-center gap-2.5">
@@ -459,7 +467,7 @@ export function Sidebar() {
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={openInitialSetup}
+              onClick={handleManualInitialSetupClick}
               className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.75 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
             >
               <Wand2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
@@ -634,6 +642,7 @@ export function Sidebar() {
           </div>
         </div>
       </aside>
+      )}
 
       {/* Confirmation Dialogs */}
       <ConfirmDialog
@@ -694,6 +703,17 @@ export function Sidebar() {
             resetBoardFilter();
           }
           setPendingConfirm(null);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingConfirm?.kind === 'reset-for-initial-setup'}
+        title="전체 초기화 후 초기 설정 진행"
+        description="이미 초기 설정을 마쳤거나 작성된 데이터가 있습니다. 초기 설정을 수동으로 다시 진행하려면 브라우저의 모든 데이터를 먼저 초기화해야 합니다(연결된 로컬 자동 백업 파일이 있다면 덮어써지지 않도록 먼저 연결이 해제됩니다). 전체 초기화 후 초기 설정을 시작하시겠습니까?"
+        confirmLabel="초기화 후 초기 설정"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          setPendingConfirm(null);
+          resetAndStartInitialSetup();
         }}
       />
       <ConfirmDialog

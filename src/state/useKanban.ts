@@ -32,6 +32,8 @@ export interface KanbanContextValue {
   readonly tempExemptCardIds: ReadonlySet<string>;
   readonly isTutorialOpen: boolean;
   readonly isInitialSetupOpen: boolean;
+  readonly isInitialSetupCompleted: boolean;
+  readonly requiresResetForInitialSetup: boolean;
   readonly localFileSync: LocalFileSyncState;
   readonly dispatch: (action: KanbanAction) => void;
   readonly selectBoard: (boardId: string) => void;
@@ -44,6 +46,7 @@ export interface KanbanContextValue {
   readonly startTutorial: () => void;
   readonly dismissTutorial: () => void;
   readonly openInitialSetup: () => void;
+  readonly resetAndStartInitialSetup: () => void;
   readonly dismissInitialSetup: () => void;
   readonly completeInitialSetup: (
     payload: Omit<InitialSetupPayload, 'createdBoardId'>,

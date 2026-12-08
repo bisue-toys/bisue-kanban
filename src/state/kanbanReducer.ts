@@ -932,95 +932,39 @@ export function kanbanReducer(
       const lineTitles =
         rawLineTitles.length > 0 ? rawLineTitles : [...DEFAULT_LINE_TITLES];
 
-      const isPristineSingleBoard =
-        state.cards.length === 0 &&
-        state.workspaces.length === 1 &&
-        state.boards.length === 1;
+      const resolvedWorkspaceId = state.workspaces[0]?.id ?? createId('ws');
+      const resolvedBoardId =
+        payload.createdBoardId ?? state.boards[0]?.id ?? createId('bd');
 
-      let nextWorkspaces = [...state.workspaces];
-      let nextBoards = [...state.boards];
-      let nextLines = [...state.lines];
-      let resolvedWorkspaceId: string;
-      let resolvedBoardId: string;
-      let createdLinesForBoard: Line[];
+      const nextWorkspaces: Workspace[] = [
+        {
+          id: resolvedWorkspaceId,
+          name: wsName,
+          collapsed: false,
+          order: 0,
+          createdAt: state.workspaces[0]?.createdAt ?? nowIso,
+        },
+      ];
 
-      if (isPristineSingleBoard) {
-        const starterWs = state.workspaces[0]!;
-        const starterBoard = state.boards[0]!;
-        resolvedWorkspaceId = starterWs.id;
-        resolvedBoardId = starterBoard.id;
+      const nextBoards: Board[] = [
+        {
+          id: resolvedBoardId,
+          workspaceId: resolvedWorkspaceId,
+          name: bdName,
+          compactView: false,
+          order: 0,
+          createdAt: state.boards[0]?.createdAt ?? nowIso,
+        },
+      ];
 
-        nextWorkspaces = [
-          {
-            ...starterWs,
-            name: wsName,
-            collapsed: false,
-          },
-        ];
-        nextBoards = [
-          {
-            ...starterBoard,
-            name: bdName,
-          },
-        ];
-        createdLinesForBoard = lineTitles.map((title, idx) => ({
-          id: createId('ln'),
-          boardId: resolvedBoardId,
-          title,
-          order: idx,
-        }));
-        nextLines = [
-          ...state.lines.filter((l) => l.boardId !== resolvedBoardId),
-          ...createdLinesForBoard,
-        ];
-      } else {
-        const matchedWs = state.workspaces.find(
-          (ws) => ws.name.trim().toLowerCase() === wsName.toLowerCase(),
-        );
-        if (matchedWs) {
-          resolvedWorkspaceId = matchedWs.id;
-          nextWorkspaces = state.workspaces.map((ws) =>
-            ws.id === matchedWs.id ? { ...ws, collapsed: false } : ws,
-          );
-        } else {
-          resolvedWorkspaceId = createId('ws');
-          nextWorkspaces = [
-            ...state.workspaces,
-            {
-              id: resolvedWorkspaceId,
-              name: wsName,
-              collapsed: false,
-              order: state.workspaces.length,
-              createdAt: nowIso,
-            },
-          ];
-        }
+      const createdLinesForBoard: Line[] = lineTitles.map((title, idx) => ({
+        id: createId('ln'),
+        boardId: resolvedBoardId,
+        title,
+        order: idx,
+      }));
 
-        resolvedBoardId = payload.createdBoardId ?? createId('bd');
-        const siblingCount = nextBoards.filter(
-          (b) => b.workspaceId === resolvedWorkspaceId,
-        ).length;
-        nextBoards = [
-          ...nextBoards,
-          {
-            id: resolvedBoardId,
-            workspaceId: resolvedWorkspaceId,
-            name: bdName,
-            compactView: false,
-            order: siblingCount,
-            createdAt: nowIso,
-          },
-        ];
-        createdLinesForBoard = lineTitles.map((title, idx) => ({
-          id: createId('ln'),
-          boardId: resolvedBoardId,
-          title,
-          order: idx,
-        }));
-        nextLines = [...nextLines, ...createdLinesForBoard];
-      }
-
-      const nextTags = [...state.tags];
+      const nextTags: Tag[] = [];
       const tagIdByDraftKey = new Map<string, string>();
 
       for (const draft of payload.tags) {
@@ -1095,9 +1039,9 @@ export function kanbanReducer(
         ...state,
         workspaces: nextWorkspaces,
         boards: nextBoards,
-        lines: nextLines,
+        lines: createdLinesForBoard,
         tags: nextTags,
-        cards: [...state.cards, ...starterCards],
+        cards: starterCards,
       };
     }
   }

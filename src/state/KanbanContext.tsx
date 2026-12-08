@@ -15,7 +15,9 @@ import {
 import { createId } from '../domain/id';
 import {
   hasCompletedInitialSetup,
+  isPristineInitialWorkspace,
   markInitialSetupCompleted,
+  requiresResetBeforeManualInitialSetup,
   resetInitialSetupCompletion,
   shouldAutoOpenInitialSetup,
   type InitialSetupPayload,
@@ -137,6 +139,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   );
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
   const [isInitialSetupOpen, setIsInitialSetupOpen] = useState<boolean>(false);
+  const [isInitialSetupCompleted, setIsInitialSetupCompleted] =
+    useState<boolean>(() => hasCompletedInitialSetup());
   const [localFileSync, setLocalFileSync] = useState<LocalFileSyncState>(() => ({
     status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
     fileName: null,
@@ -259,8 +263,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       } else if (
         shouldAutoOpenInitialSetup({
           initialSetupCompleted: hasCompletedInitialSetup(),
-          cardCount: actualData.cards.length,
-          tagCount: actualData.tags.length,
+          isPristineWorkspace: isPristineInitialWorkspace(actualData),
         })
       ) {
         setIsInitialSetupOpen(true);
@@ -523,8 +526,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     if (
       shouldAutoOpenInitialSetup({
         initialSetupCompleted: hasCompletedInitialSetup(),
-        cardCount: dataRef.current.cards.length,
-        tagCount: dataRef.current.tags.length,
+        isPristineWorkspace: isPristineInitialWorkspace(dataRef.current),
       })
     ) {
       setIsInitialSetupOpen(true);
@@ -539,19 +541,14 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const dismissInitialSetup = useCallback(() => {
     markInitialSetupCompleted();
+    setIsInitialSetupCompleted(true);
     setIsInitialSetupOpen(false);
   }, []);
 
   const completeInitialSetup = useCallback(
     (payload: Omit<InitialSetupPayload, 'createdBoardId'>) => {
       const cur = dataRef.current;
-      const isPristineSingleBoard =
-        cur.cards.length === 0 &&
-        cur.workspaces.length === 1 &&
-        cur.boards.length === 1;
-      const targetBoardId = isPristineSingleBoard
-        ? cur.boards[0]!.id
-        : createId('bd');
+      const targetBoardId = cur.boards[0]?.id ?? createId('bd');
 
       rawDispatch({
         type: 'APPLY_INITIAL_SETUP',
@@ -561,6 +558,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         },
       });
       markInitialSetupCompleted();
+      setIsInitialSetupCompleted(true);
       setIsInitialSetupOpen(false);
       nextHistoryModeRef.current = 'replace';
       setPreferredBoardId(targetBoardId);
@@ -675,6 +673,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     }
     resetTutorialCompletion();
     resetInitialSetupCompletion();
+    setIsInitialSetupCompleted(false);
 
     const freshSeed = createInitialKanbanData();
     const initialBoardId = freshSeed.boards[0]?.id ?? null;
@@ -689,6 +688,43 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setPreferredBoardId(initialBoardId);
     setIsInitialSetupOpen(false);
     setIsTutorialOpen(true);
+  }, []);
+
+  const resetAndStartInitialSetup = useCallback(() => {
+    // Unlink local sync file FIRST so resetting browser data never overwrites user's local backup file
+    autoFileWriterRef.current?.cancelPending();
+    activeFileHandleRef.current = null;
+    isFileSyncGrantedRef.current = false;
+    void clearStoredFileHandle();
+    setLocalFileSync({
+      status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
+      fileName: null,
+      lastSyncedAt: null,
+      errorMessage: null,
+    });
+
+    try {
+      localStorage.removeItem(UI_PREFS_STORAGE_KEY);
+    } catch {
+      // Ignore storage restriction
+    }
+
+    markTutorialCompleted();
+    resetInitialSetupCompletion();
+    setIsInitialSetupCompleted(false);
+
+    const freshSeed = createInitialKanbanData();
+    const initialBoardId = freshSeed.boards[0]?.id ?? null;
+
+    nextHistoryModeRef.current = 'replace';
+    rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
+    setBoardFilter(DEFAULT_BOARD_FILTER);
+    setTempExemptIds(new Set());
+    setActiveCardId(null);
+    setActiveView('board');
+    setPreferredBoardId(initialBoardId);
+    setIsTutorialOpen(false);
+    setIsInitialSetupOpen(true);
   }, []);
 
   const updateBoardFilter = useCallback((patch: Partial<BoardFilterState>) => {
@@ -751,6 +787,15 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     [boardFilter],
   );
 
+  const requiresResetForInitialSetup = useMemo(
+    () =>
+      requiresResetBeforeManualInitialSetup({
+        initialSetupCompleted: isInitialSetupCompleted,
+        isPristineWorkspace: isPristineInitialWorkspace(data),
+      }),
+    [isInitialSetupCompleted, data],
+  );
+
   const value = useMemo<KanbanContextValue>(
     () => ({
       data: exposedData,
@@ -764,6 +809,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       tempExemptCardIds: tempExemptIds,
       isTutorialOpen,
       isInitialSetupOpen,
+      isInitialSetupCompleted,
+      requiresResetForInitialSetup,
       localFileSync,
       dispatch,
       selectBoard,
@@ -776,6 +823,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       startTutorial,
       dismissTutorial,
       openInitialSetup,
+      resetAndStartInitialSetup,
       dismissInitialSetup,
       completeInitialSetup,
       resetAllSiteData,
@@ -799,6 +847,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       tempExemptIds,
       isTutorialOpen,
       isInitialSetupOpen,
+      isInitialSetupCompleted,
+      requiresResetForInitialSetup,
       localFileSync,
       dispatch,
       selectBoard,
@@ -811,6 +861,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       startTutorial,
       dismissTutorial,
       openInitialSetup,
+      resetAndStartInitialSetup,
       dismissInitialSetup,
       completeInitialSetup,
       resetAllSiteData,

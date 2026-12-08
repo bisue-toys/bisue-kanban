@@ -16,7 +16,9 @@ import {
 } from './seed';
 import {
   hasCompletedInitialSetup,
+  isPristineInitialWorkspace,
   markInitialSetupCompleted,
+  requiresResetBeforeManualInitialSetup,
   resetInitialSetupCompletion,
   shouldAutoOpenInitialSetup,
 } from './initialSetup';
@@ -262,9 +264,10 @@ describe('kanbanReducer & backupSchema', () => {
     expect(clean.tags).toEqual([]);
   });
 
-  it('applies user-chosen initial setup in-place on pristine board and non-destructively when cards already exist', () => {
+  it('applies user-chosen initial setup cleanly on a pristine initial workspace', () => {
     let state = createInitialKanbanData('2026-12-08T00:00:00Z');
     const originalBoardId = state.boards[0]!.id;
+    expect(isPristineInitialWorkspace(state)).toBe(true);
 
     state = kanbanReducer(state, {
       type: 'APPLY_INITIAL_SETUP',
@@ -311,31 +314,7 @@ describe('kanbanReducer & backupSchema', () => {
     expect(state.cards).toHaveLength(1);
     expect(state.cards[0]?.title).toBe('초기 아키텍처 세팅');
     expect(state.cards[0]?.tagIds).toHaveLength(2);
-
-    // Re-running setup helper when cards already exist creates a new board without deleting existing cards
-    state = kanbanReducer(state, {
-      type: 'APPLY_INITIAL_SETUP',
-      payload: {
-        workspaceName: '제품 개발팀',
-        boardName: '운영 유지보수 보드',
-        lineTitles: ['접수', '처리중', '완료'],
-        tags: [
-          {
-            key: 'k_dup_urgent',
-            name: '긴급',
-            color: '#EF4444',
-            scopeType: 'global',
-          },
-        ],
-        starterCards: [],
-        createdBoardId: 'bd_second',
-      },
-    });
-
-    expect(state.boards).toHaveLength(2);
-    expect(state.cards).toHaveLength(1);
-    // Duplicate '긴급' global tag was reused rather than duplicated
-    expect(state.tags.filter((t) => t.name === '긴급')).toHaveLength(1);
+    expect(isPristineInitialWorkspace(state)).toBe(false);
   });
 
   it('persists and resets initial setup completion flag safely', () => {
@@ -363,8 +342,25 @@ describe('kanbanReducer & backupSchema', () => {
     expect(
       shouldAutoOpenInitialSetup({
         initialSetupCompleted: hasCompletedInitialSetup(storage),
-        cardCount: 0,
-        tagCount: 0,
+        isPristineWorkspace: true,
+      }),
+    ).toBe(true);
+    expect(
+      requiresResetBeforeManualInitialSetup({
+        initialSetupCompleted: false,
+        isPristineWorkspace: true,
+      }),
+    ).toBe(false);
+    expect(
+      requiresResetBeforeManualInitialSetup({
+        initialSetupCompleted: true,
+        isPristineWorkspace: true,
+      }),
+    ).toBe(true);
+    expect(
+      requiresResetBeforeManualInitialSetup({
+        initialSetupCompleted: false,
+        isPristineWorkspace: false,
       }),
     ).toBe(true);
   });

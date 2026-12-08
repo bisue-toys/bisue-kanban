@@ -103,11 +103,6 @@ export function InitialSetupWizard() {
   const recScopeSelectId = useId();
   const starterCardInputId = useId();
 
-  const isPristineSingleBoard =
-    data.cards.length === 0 &&
-    data.workspaces.length === 1 &&
-    data.boards.length === 1;
-
   const [stepIndex, setStepIndex] = useState<WizardStepIndex>(0);
   const [workspaceName, setWorkspaceName] = useState('내 워크스페이스');
   const [boardName, setBoardName] = useState('메인 칸반 보드');
@@ -160,9 +155,7 @@ export function InitialSetupWizard() {
     const firstWsName = data.workspaces[0]?.name ?? '내 워크스페이스';
     setStepIndex(0);
     setWorkspaceName(firstWsName);
-    setBoardName(
-      isPristineSingleBoard ? '메인 칸반 보드' : '새 프로젝트 보드',
-    );
+    setBoardName('메인 칸반 보드');
     setWorkspaceError(null);
     setBoardError(null);
     setSelectedPresetId('standard-3');
@@ -177,7 +170,7 @@ export function InitialSetupWizard() {
     setStarterCardTitle('');
     setStarterCardTagKeys([]);
     setStarterCards([]);
-  }, [isInitialSetupOpen, isPristineSingleBoard, data.workspaces]);
+  }, [isInitialSetupOpen, data.workspaces]);
 
   // Move focus to the step heading when dynamically advancing/returning between wizard steps
   useEffect(() => {
@@ -458,9 +451,7 @@ export function InitialSetupWizard() {
               초기 워크스페이스 맞춤 설정
             </h2>
             <p className="text-xs text-slate-500">
-              {isPristineSingleBoard
-                ? '불필요한 샘플 데이터 없이, 실제로 사용할 태그와 보드 구성을 직접 선택해 시작하세요.'
-                : '기존 보드 데이터는 그대로 보존되며, 선택한 구성으로 새 보드와 태그를 추가합니다.'}
+              불필요한 샘플 데이터 없이, 실제로 사용할 태그와 보드 구성을 직접 선택해 시작하세요.
             </p>
           </div>
         </div>
@@ -1225,9 +1216,7 @@ export function InitialSetupWizard() {
             onClick={dismissInitialSetup}
             className="text-xs font-semibold text-slate-500 hover:text-slate-800"
           >
-            {isPristineSingleBoard
-              ? '설정 없이 빈 보드로 바로 시작'
-              : '닫기'}
+            설정 없이 빈 보드로 바로 시작
           </button>
 
           <div className="flex items-center gap-2">

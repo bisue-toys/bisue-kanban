@@ -22,6 +22,7 @@ import {
   getTodayLocalIso,
   isBoardFilterActive,
 } from '../../domain/filterRules';
+import { isPristineInitialWorkspace } from '../../domain/initialSetup';
 import { sortByOrder } from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
 import {
@@ -64,6 +65,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     boardFilter,
     tempExemptCardIds,
     isTutorialOpen,
+    isInitialSetupCompleted,
     dispatch,
     openCardModal,
     openTagManagement,
@@ -308,9 +310,8 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       />
 
       {!isTutorialOpen &&
-      allBoardCards.length === 0 &&
-      archivedBoardCards.length === 0 &&
-      data.tags.length === 0 ? (
+      !isInitialSetupCompleted &&
+      isPristineInitialWorkspace(data) ? (
         <div className="kb-surface-enter mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-2.75">
           <div className="flex items-center gap-2.5 text-xs text-slate-700">
             <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
