@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   DEFAULT_BOARD_FILTER,
+  getTodayLocalIso,
   isBoardFilterActive,
 } from '../domain/filterRules';
 import { createId } from '../domain/id';
@@ -31,9 +32,20 @@ import {
   type AppRouteState,
 } from '../domain/urlRouter';
 import {
+  clearStoredFileHandle,
   loadKanbanSnapshot,
+  loadStoredFileHandle,
   saveKanbanSnapshot,
+  saveStoredFileHandle,
 } from '../infrastructure/indexedDbRepository';
+import {
+  createLocalFileAutoWriter,
+  isLocalFileSyncSupported,
+  pickLocalBackupFileForSync,
+  queryFileReadWritePermission,
+  requestFileReadWritePermission,
+  type SyncFileHandle,
+} from '../infrastructure/localFileSync';
 import { createTabSyncController } from '../infrastructure/tabSync';
 import { runWithViewTransition } from '../infrastructure/viewTransition';
 import { kanbanReducer, type KanbanAction } from './kanbanReducer';
@@ -41,6 +53,7 @@ import {
   KanbanContext,
   type ActiveMainView,
   type KanbanContextValue,
+  type LocalFileSyncState,
 } from './useKanban';
 
 const UI_PREFS_STORAGE_KEY = 'bisue-kanban:v1:ui-prefs';
@@ -113,11 +126,68 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     () => new Set(),
   );
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
+  const [localFileSync, setLocalFileSync] = useState<LocalFileSyncState>(() => ({
+    status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
+    fileName: null,
+    lastSyncedAt: null,
+    errorMessage: null,
+  }));
 
   const isRemoteReloadRef = useRef(false);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
   const dataRef = useRef<KanbanData>(data);
   dataRef.current = data;
+
+  const activeFileHandleRef = useRef<SyncFileHandle | null>(null);
+  const isFileSyncGrantedRef = useRef<boolean>(false);
+
+  const autoFileWriterRef = useRef<ReturnType<
+    typeof createLocalFileAutoWriter
+  > | null>(null);
+  if (!autoFileWriterRef.current) {
+    autoFileWriterRef.current = createLocalFileAutoWriter(350, {
+      onWriteStart: () => {
+        setLocalFileSync((prev) =>
+          prev.fileName
+            ? { ...prev, status: 'syncing', errorMessage: null }
+            : prev,
+        );
+      },
+      onWriteSuccess: (savedAtIso) => {
+        setLocalFileSync((prev) =>
+          prev.fileName
+            ? {
+                ...prev,
+                status: 'synced',
+                lastSyncedAt: savedAtIso,
+                errorMessage: null,
+              }
+            : prev,
+        );
+      },
+      onWriteError: (err) => {
+        const isPermErr =
+          err instanceof DOMException &&
+          (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        if (isPermErr) {
+          isFileSyncGrantedRef.current = false;
+          setLocalFileSync((prev) => ({
+            ...prev,
+            status: 'permission-needed',
+            errorMessage: null,
+          }));
+        } else {
+          isFileSyncGrantedRef.current = false;
+          setLocalFileSync((prev) => ({
+            ...prev,
+            status: 'error',
+            errorMessage:
+              '로컬 백업 파일에 기록하지 못했습니다. 파일이 이동·삭제되었는지 확인 후 다시 연결해 주세요.',
+          }));
+        }
+      },
+    });
+  }
 
   const preferredBoardIdRef = useRef<string | null>(preferredBoardId);
   preferredBoardIdRef.current = preferredBoardId;
@@ -170,6 +240,33 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       if (!hasCompletedTutorial() && !isDeepLinkedModalOrTags) {
         setIsTutorialOpen(true);
       }
+
+      if (isLocalFileSyncSupported()) {
+        const storedHandle = await loadStoredFileHandle<SyncFileHandle>();
+        if (!cancelled && storedHandle && typeof storedHandle.name === 'string') {
+          activeFileHandleRef.current = storedHandle;
+          const perm = await queryFileReadWritePermission(storedHandle);
+          if (cancelled) return;
+
+          if (perm === 'granted') {
+            isFileSyncGrantedRef.current = true;
+            setLocalFileSync({
+              status: 'synced',
+              fileName: storedHandle.name,
+              lastSyncedAt: null,
+              errorMessage: null,
+            });
+          } else {
+            isFileSyncGrantedRef.current = false;
+            setLocalFileSync({
+              status: 'permission-needed',
+              fileName: storedHandle.name,
+              lastSyncedAt: null,
+              errorMessage: null,
+            });
+          }
+        }
+      }
     }
 
     void hydrate();
@@ -187,6 +284,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       cancelled = true;
       syncController.dispose();
+      autoFileWriterRef.current?.cancelPending();
     };
   }, [initialPrefs.activeBoardId]);
 
@@ -234,6 +332,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     void saveKanbanSnapshot(data).then(() => {
       tabSyncRef.current?.notifyDataSaved();
     });
+
+    if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
+      autoFileWriterRef.current?.scheduleWrite(
+        activeFileHandleRef.current,
+        data,
+      );
+    }
   }, [data, isHydrated]);
 
   const resolvedActiveCard = useMemo(() => {
@@ -387,7 +492,102 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setActiveView('board');
   }, []);
 
+  const connectLocalSyncFile = useCallback(async () => {
+    if (!isLocalFileSyncSupported()) return;
+    try {
+      const handle = await pickLocalBackupFileForSync(
+        `bisue-kanban-auto-${getTodayLocalIso()}.json`,
+      );
+      if (!handle) return;
+
+      const perm = await requestFileReadWritePermission(handle);
+      if (perm !== 'granted') {
+        activeFileHandleRef.current = handle;
+        isFileSyncGrantedRef.current = false;
+        await saveStoredFileHandle(handle);
+        setLocalFileSync({
+          status: 'permission-needed',
+          fileName: handle.name,
+          lastSyncedAt: null,
+          errorMessage: null,
+        });
+        return;
+      }
+
+      activeFileHandleRef.current = handle;
+      isFileSyncGrantedRef.current = true;
+      await saveStoredFileHandle(handle);
+
+      setLocalFileSync({
+        status: 'syncing',
+        fileName: handle.name,
+        lastSyncedAt: null,
+        errorMessage: null,
+      });
+
+      await autoFileWriterRef.current?.flushImmediate(handle, dataRef.current);
+    } catch {
+      setLocalFileSync((prev) => ({
+        ...prev,
+        status: 'error',
+        errorMessage: '로컬 파일 연결 중 오류가 발생했습니다.',
+      }));
+    }
+  }, []);
+
+  const resumeLocalSyncPermission = useCallback(async () => {
+    const handle = activeFileHandleRef.current;
+    if (!handle) {
+      await connectLocalSyncFile();
+      return;
+    }
+
+    const perm = await requestFileReadWritePermission(handle);
+    if (perm !== 'granted') {
+      isFileSyncGrantedRef.current = false;
+      setLocalFileSync((prev) => ({
+        ...prev,
+        status: 'permission-needed',
+        errorMessage: '파일 쓰기 권한이 허용되지 않았습니다.',
+      }));
+      return;
+    }
+
+    isFileSyncGrantedRef.current = true;
+    setLocalFileSync((prev) => ({
+      ...prev,
+      status: 'syncing',
+      errorMessage: null,
+    }));
+    await autoFileWriterRef.current?.flushImmediate(handle, dataRef.current);
+  }, [connectLocalSyncFile]);
+
+  const disconnectLocalSyncFile = useCallback(async () => {
+    autoFileWriterRef.current?.cancelPending();
+    activeFileHandleRef.current = null;
+    isFileSyncGrantedRef.current = false;
+    await clearStoredFileHandle();
+    setLocalFileSync({
+      status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
+      fileName: null,
+      lastSyncedAt: null,
+      errorMessage: null,
+    });
+  }, []);
+
   const resetAllSiteData = useCallback(() => {
+    // Unlink local sync file FIRST so resetting browser data never overwrites user's local backup file
+    autoFileWriterRef.current?.cancelPending();
+    activeFileHandleRef.current = null;
+    isFileSyncGrantedRef.current = false;
+    void clearStoredFileHandle();
+    setLocalFileSync({
+      status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
+      fileName: null,
+      lastSyncedAt: null,
+      errorMessage: null,
+    });
+
     try {
       localStorage.removeItem(UI_PREFS_STORAGE_KEY);
     } catch {
@@ -481,6 +681,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       boardFilter,
       tempExemptCardIds: tempExemptIds,
       isTutorialOpen,
+      localFileSync,
       dispatch,
       selectBoard,
       openTagManagement,
@@ -496,6 +697,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       resetBoardFilter,
       createInlineCardAtTop,
       duplicateCard,
+      connectLocalSyncFile,
+      resumeLocalSyncPermission,
+      disconnectLocalSyncFile,
     }),
     [
       data,
@@ -508,6 +712,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       boardFilter,
       tempExemptIds,
       isTutorialOpen,
+      localFileSync,
       dispatch,
       selectBoard,
       openTagManagement,
@@ -523,6 +728,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       resetBoardFilter,
       createInlineCardAtTop,
       duplicateCard,
+      connectLocalSyncFile,
+      resumeLocalSyncPermission,
+      disconnectLocalSyncFile,
     ],
   );
 

@@ -1,16 +1,20 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
+  CheckCircle2,
   ChevronDown,
   Download,
+  FolderSync,
   HelpCircle,
   Kanban,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Tag as TagIcon,
   Trash2,
+  Unlink,
   Upload,
 } from 'lucide-react';
 import {
@@ -37,6 +41,7 @@ export function Sidebar() {
     activeView,
     activeBoardId,
     sidebarCollapsed,
+    localFileSync,
     dispatch,
     selectBoard,
     openTagManagement,
@@ -44,6 +49,9 @@ export function Sidebar() {
     startTutorial,
     resetAllSiteData,
     resetBoardFilter,
+    connectLocalSyncFile,
+    resumeLocalSyncPermission,
+    disconnectLocalSyncFile,
   } = useKanban();
 
   const [isAddingWorkspace, setIsAddingWorkspace] = useState(false);
@@ -453,8 +461,120 @@ export function Sidebar() {
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
             <div className="mb-1.5 text-[11px] font-semibold text-slate-500">
-              브라우저 데이터 백업 · 복원 · 초기화
+              브라우저 데이터 백업 · 자동 연결 · 초기화
             </div>
+
+            {/* Real-time Local JSON File Auto-Sync Section */}
+            <div className="mb-1.5">
+              {localFileSync.status === 'synced' ||
+              localFileSync.status === 'syncing' ? (
+                <div className="flex flex-col gap-1 rounded-md border border-emerald-200 bg-emerald-50/75 px-2.25 py-1.75">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="flex min-w-0 items-center gap-1.25 text-[11px] font-bold text-emerald-800">
+                      {localFileSync.status === 'syncing' ? (
+                        <RefreshCw className="h-3 w-3 shrink-0 animate-spin text-emerald-600" />
+                      ) : (
+                        <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-600" />
+                      )}
+                      <span className="truncate" title={localFileSync.fileName ?? ''}>
+                        {localFileSync.fileName}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void disconnectLocalSyncFile();
+                      }}
+                      title="로컬 파일 자동 연결 해제"
+                      className="inline-flex shrink-0 items-center gap-0.75 rounded border border-emerald-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600"
+                    >
+                      <Unlink className="h-2.75 w-2.75" />
+                      <span>해제</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] font-medium text-emerald-700">
+                    {localFileSync.status === 'syncing'
+                      ? '로컬 파일에 변경사항 자동 저장 중...'
+                      : localFileSync.lastSyncedAt
+                        ? `실시간 자동 동기화 중 · ${new Date(localFileSync.lastSyncedAt).toTimeString().slice(0, 8)} 저장됨`
+                        : '실시간 로컬 파일 자동 동기화 활성'}
+                  </div>
+                </div>
+              ) : localFileSync.status === 'permission-needed' ? (
+                <div className="flex flex-col gap-1.25 rounded-md border border-amber-200 bg-amber-50/80 p-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className="truncate text-[11px] font-bold text-amber-900"
+                      title={localFileSync.fileName ?? ''}
+                    >
+                      {localFileSync.fileName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void disconnectLocalSyncFile();
+                      }}
+                      className="shrink-0 text-[10px] font-semibold text-amber-700 hover:underline"
+                    >
+                      해제
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void resumeLocalSyncPermission();
+                    }}
+                    className="flex w-full items-center justify-center gap-1 rounded bg-amber-600 py-1 text-[10.5px] font-semibold text-white hover:bg-amber-700"
+                  >
+                    <FolderSync className="h-3 w-3" />
+                    <span>권한 허용 후 자동 저장 재개</span>
+                  </button>
+                </div>
+              ) : localFileSync.status === 'error' ? (
+                <div className="flex flex-col gap-1.25 rounded-md border border-red-200 bg-red-50 p-2">
+                  <div className="text-[10.5px] leading-snug font-medium text-red-700">
+                    {localFileSync.errorMessage ??
+                      '로컬 파일 동기화에 실패했습니다.'}
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void connectLocalSyncFile();
+                      }}
+                      className="flex-1 rounded border border-red-200 bg-white py-1 text-[10.5px] font-semibold text-red-700 hover:bg-red-100/50"
+                    >
+                      파일 다시 선택
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void disconnectLocalSyncFile();
+                      }}
+                      className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      해제
+                    </button>
+                  </div>
+                </div>
+              ) : localFileSync.status === 'disconnected' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void connectLocalSyncFile();
+                  }}
+                  className="flex w-full items-center justify-center gap-1.25 rounded-md border border-indigo-200 bg-indigo-50/70 py-1.5 text-[10.5px] font-semibold text-indigo-700 shadow-2xs transition-colors hover:bg-indigo-100/80"
+                >
+                  <FolderSync className="h-3 w-3" />
+                  <span>로컬 파일 자동 연결 (.json)</span>
+                </button>
+              ) : (
+                <div className="rounded-md border border-slate-200 bg-white px-2 py-1.25 text-center text-[10px] text-slate-400">
+                  현재 브라우저는 로컬 파일 자동 연결을 지원하지 않습니다
+                </div>
+              )}
+            </div>
+
             <div className="flex gap-1.5">
               <button
                 type="button"
@@ -563,7 +683,7 @@ export function Sidebar() {
       <ConfirmDialog
         open={pendingConfirm?.kind === 'reset-all-data'}
         title="사이트 전체 데이터 초기화"
-        description="브라우저에 저장된 모든 워크스페이스, 보드, 카드, 태그 및 설정을 삭제하고 사이트에 처음 접속했을 때의 초기 상태로 되돌립니다. 필요한 데이터는 먼저 JSON 내보내기로 백업해 주세요. 초기화하시겠습니까?"
+        description="브라우저에 저장된 모든 워크스페이스, 보드, 카드, 태그 및 설정을 삭제하고 사이트에 처음 접속했을 때의 초기 상태로 되돌립니다(연결된 로컬 자동 백업 파일이 있다면 덮어써지지 않도록 먼저 연결이 해제됩니다). 초기화하시겠습니까?"
         confirmLabel="초기화 실행"
         onCancel={() => setPendingConfirm(null)}
         onConfirm={() => {

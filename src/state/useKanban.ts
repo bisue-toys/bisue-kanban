@@ -4,6 +4,21 @@ import type { KanbanAction } from './kanbanReducer';
 
 export type ActiveMainView = 'board' | 'tags';
 
+export type LocalFileSyncStatus =
+  | 'unsupported'
+  | 'disconnected'
+  | 'permission-needed'
+  | 'syncing'
+  | 'synced'
+  | 'error';
+
+export interface LocalFileSyncState {
+  readonly status: LocalFileSyncStatus;
+  readonly fileName: string | null;
+  readonly lastSyncedAt: string | null;
+  readonly errorMessage: string | null;
+}
+
 export interface KanbanContextValue {
   readonly data: KanbanData;
   readonly isHydrated: boolean;
@@ -15,6 +30,7 @@ export interface KanbanContextValue {
   readonly boardFilter: BoardFilterState;
   readonly tempExemptCardIds: ReadonlySet<string>;
   readonly isTutorialOpen: boolean;
+  readonly localFileSync: LocalFileSyncState;
   readonly dispatch: (action: KanbanAction) => void;
   readonly selectBoard: (boardId: string) => void;
   readonly openTagManagement: () => void;
@@ -34,6 +50,9 @@ export interface KanbanContextValue {
     title: string,
   ) => string | null;
   readonly duplicateCard: (cardId: string) => string | null;
+  readonly connectLocalSyncFile: () => Promise<void>;
+  readonly resumeLocalSyncPermission: () => Promise<void>;
+  readonly disconnectLocalSyncFile: () => Promise<void>;
 }
 
 export const KanbanContext = createContext<KanbanContextValue | null>(null);

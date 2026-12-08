@@ -100,8 +100,8 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     description:
       '보드 화면의 카드에는 태그, 제목, 그룹별 체크리스트 달성률(A / B), 목표 일정이 한눈에 파악되도록 표시됩니다.',
     tips: [
-      '체크리스트 달성률(예: 2 / 3)에 마우스를 올리면 해당 체크리스트 그룹명이 툴팁으로 표시됩니다.',
-      '카드를 드래그해 같은 라인 내 순서를 바꾸거나 다른 라인으로 자유롭게 이동하세요.',
+      '카드를 마우스 우클릭(또는 우상단 ⋯ 클릭)하면 복제, 제목 수정, 태그 변경, 라인 이동, 보관함 이동을 즉시 실행할 수 있습니다.',
+      '체크리스트 달성률(예: 2 / 3)에 마우스를 올리면 그룹명이 표시되며, 드래그로 카드 순서를 바꿀 수 있습니다.',
     ],
     targetSelector: '[data-tour="board-first-card"]',
     placement: 'right',
@@ -137,7 +137,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
       '보드 우상단 도구모음에서 조건에 맞는 카드만 골라 보거나 카드 표시 밀도를 전환할 수 있습니다.',
     tips: [
       '검색어, 6종 목표 일정, 다중 태그(OR 또는 AND 결합 조건 선택) 필터를 조합해 보세요.',
-      "'간략화 보기' 스위치를 켜면 태그와 제목만 남기고 많은 카드를 컴팩트하게 모아볼 수 있습니다.",
+      "'보관함'에서 완료·보관된 카드를 조회·복원하고, '간략화 보기'로 카드를 컴팩트하게 모아볼 수 있습니다.",
     ],
     targetSelector: '[data-tour="board-toolbar"]',
     placement: 'bottom',
@@ -171,7 +171,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     description:
       '브라우저에 저장된 전체 데이터는 언제든 JSON 파일로 내보내 백업하거나 다시 가져와 복원할 수 있습니다.',
     tips: [
-      "'JSON 내보내기 / 가져오기'로 작업 데이터를 파일로 안전하게 보관하세요.",
+      "'로컬 파일 자동 연결 (.json)'로 내 PC 파일에 실시간 자동 백업하거나 'JSON 내보내기 / 가져오기'를 활용하세요.",
       "기능이 다시 궁금할 때는 언제든 이곳의 '튜토리얼 다시 보기' 버튼을 눌러 가이드를 실행할 수 있습니다!",
     ],
     targetSelector: '[data-tour="sidebar-footer"]',

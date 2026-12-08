@@ -8,8 +8,10 @@ const DB_NAME = 'bisue-kanban-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'kanban_snapshots';
 const PRIMARY_RECORD_KEY = 'bisue-kanban:v1:snapshot';
+const LOCAL_FILE_HANDLE_KEY = 'bisue-kanban:v1:local-file-handle';
 
 let memoryFallbackData: KanbanData | null = null;
+let memoryFallbackFileHandle: unknown = null;
 
 function openKanbanDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -74,5 +76,74 @@ export async function saveKanbanSnapshot(data: KanbanData): Promise<void> {
     });
   } catch {
     // Graceful degradation to in-memory snapshot when storage is restricted
+  }
+}
+
+export async function loadStoredFileHandle<T = unknown>(): Promise<T | null> {
+  try {
+    const db = await openKanbanDatabase();
+    return await new Promise<T | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(LOCAL_FILE_HANDLE_KEY);
+
+      getReq.onsuccess = () => {
+        const result = getReq.result as T | undefined;
+        resolve(result ?? null);
+      };
+      getReq.onerror = () =>
+        reject(getReq.error ?? new Error('Failed to read stored file handle.'));
+      tx.oncomplete = () => db.close();
+    });
+  } catch {
+    return (memoryFallbackFileHandle as T | null) ?? null;
+  }
+}
+
+export async function saveStoredFileHandle<T = unknown>(
+  handle: T,
+): Promise<void> {
+  memoryFallbackFileHandle = handle;
+  try {
+    const db = await openKanbanDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(handle, LOCAL_FILE_HANDLE_KEY);
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('Failed to save file handle.'));
+      };
+    });
+  } catch {
+    // Ignore restricted IndexedDB structured clone failure
+  }
+}
+
+export async function clearStoredFileHandle(): Promise<void> {
+  memoryFallbackFileHandle = null;
+  try {
+    const db = await openKanbanDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(LOCAL_FILE_HANDLE_KEY);
+
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error ?? new Error('Failed to clear file handle.'));
+      };
+    });
+  } catch {
+    // Ignore restricted storage failure
   }
 }
