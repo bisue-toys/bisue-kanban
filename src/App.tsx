@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { BoardView } from './components/board/BoardView';
+import { CardDetailModal } from './components/card-modal/CardDetailModal';
 import { Sidebar } from './components/layout/Sidebar';
 import { TagManagementView } from './components/tags/TagManagementView';
 import { createId } from './domain/id';
@@ -64,6 +65,7 @@ function KanbanWorkspaceShell() {
           </div>
         )}
       </main>
+      <CardDetailModal />
     </div>
   );
 }
