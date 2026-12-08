@@ -150,6 +150,17 @@ export function KanbanCard({
           <div
             {...(isOverlay ? {} : attributes)}
             {...(isOverlay ? {} : listeners)}
+            aria-label={`${card.title} 카드 상세 열기 (Enter: 열기, Space: 이동)`}
+            onKeyDown={(e) => {
+              if (!isOverlay && !isDragging && e.key === 'Enter') {
+                e.preventDefault();
+                onClick(card.id);
+                return;
+              }
+              if (!isOverlay) {
+                listeners?.onKeyDown?.(e);
+              }
+            }}
             onClick={() => {
               if (!isDragging) {
                 onClick(card.id);

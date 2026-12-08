@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   closestCorners,
   DndContext,
@@ -16,7 +16,7 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
-import { Plus, Wand2 } from 'lucide-react';
+import { GripVertical, Plus, Wand2 } from 'lucide-react';
 import {
   filterCardsForBoard,
   getTodayLocalIso,
@@ -78,6 +78,36 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [pendingDeleteCard, setPendingDeleteCard] = useState<Card | null>(null);
   const [activeDragCardId, setActiveDragCardId] = useState<string | null>(null);
+  const [activeDragLineId, setActiveDragLineId] = useState<string | null>(null);
+  const [todayIso, setTodayIso] = useState(() => getTodayLocalIso());
+  const dragCardSnapshotRef = useRef<
+    ReadonlyArray<{
+      readonly cardId: string;
+      readonly lineId: string;
+      readonly order: number;
+    }> | null
+  >(null);
+
+  // Refresh todayIso when tab regains visibility or crosses midnight
+  useEffect(() => {
+    const syncToday = () => {
+      setTodayIso((prev) => {
+        const next = getTodayLocalIso();
+        return next !== prev ? next : prev;
+      });
+    };
+    const handleVis = () => {
+      if (document.visibilityState === 'visible') {
+        syncToday();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVis);
+    const interval = window.setInterval(syncToday, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVis);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -85,6 +115,11 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: {
+        start: ['Space'],
+        cancel: ['Escape'],
+        end: ['Space', 'Enter'],
+      },
     }),
   );
 
@@ -122,7 +157,6 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [data.cards, board.id],
   );
 
-  const todayIso = getTodayLocalIso();
   const filterActive = isBoardFilterActive(boardFilter);
 
   const visibleBoardCards = useMemo(
@@ -163,11 +197,40 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [activeDragCardId, allBoardCards],
   );
 
+  const activeDragLine = useMemo(
+    () =>
+      activeDragLineId
+        ? boardLines.find((l) => l.id === activeDragLineId) ?? null
+        : null,
+    [activeDragLineId, boardLines],
+  );
+
   const handleDragStart = (event: DragStartEvent) => {
     const parsed = parseSortableId(event.active.id);
     if (parsed?.kind === 'card') {
+      dragCardSnapshotRef.current = allBoardCards.map((c) => ({
+        cardId: c.id,
+        lineId: c.lineId,
+        order: c.order,
+      }));
       setActiveDragCardId(parsed.entityId);
+      setActiveDragLineId(null);
+    } else if (parsed?.kind === 'line') {
+      setActiveDragLineId(parsed.entityId);
+      setActiveDragCardId(null);
     }
+  };
+
+  const handleDragCancel = () => {
+    if (dragCardSnapshotRef.current) {
+      dispatch({
+        type: 'RESTORE_CARD_POSITIONS',
+        positions: dragCardSnapshotRef.current,
+      });
+      dragCardSnapshotRef.current = null;
+    }
+    setActiveDragCardId(null);
+    setActiveDragLineId(null);
   };
 
   const handleDragOver = (event: DragOverEvent) => {
@@ -205,7 +268,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
+    dragCardSnapshotRef.current = null;
     setActiveDragCardId(null);
+    setActiveDragLineId(null);
     const { active, over } = event;
     if (!over || active.id === over.id) return;
 
@@ -354,7 +419,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => setActiveDragCardId(null)}
+          onDragCancel={handleDragCancel}
         >
           <div className="flex flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-6 py-5">
             <div
@@ -432,6 +497,18 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                   onClick={() => undefined}
                   isOverlay
                 />
+              </div>
+            ) : activeDragLine ? (
+              <div className="flex w-72 items-center justify-between rounded-xl border border-indigo-300 bg-slate-100/95 px-3 py-2.75 shadow-2xl ring-4 ring-indigo-500/15">
+                <div className="flex items-center gap-1.5">
+                  <GripVertical className="h-3.5 w-3.5 text-indigo-500" />
+                  <span className="text-[13.5px] font-bold text-slate-900">
+                    {activeDragLine.title}
+                  </span>
+                </div>
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                  {totalCountByLineId.get(activeDragLine.id) ?? 0}
+                </span>
               </div>
             ) : null}
           </DragOverlay>

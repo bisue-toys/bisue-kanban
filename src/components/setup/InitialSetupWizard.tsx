@@ -206,10 +206,6 @@ export function InitialSetupWizard() {
     [],
   );
 
-  if (!isInitialSetupOpen) {
-    return null;
-  }
-
   const currentStepMeta = WIZARD_STEPS[stepIndex]!;
   const firstLineTitle = lineTitles[0] ?? '할일';
 
@@ -431,7 +427,11 @@ export function InitialSetupWizard() {
   return (
     <ModalDialog
       open={isInitialSetupOpen}
-      onClose={dismissInitialSetup}
+      onClose={() => {
+        if (isInitialSetupOpen) {
+          dismissInitialSetup();
+        }
+      }}
       ariaLabelledBy={dialogTitleId}
       maxWidthClassName="max-w-2xl"
       closeOnBackdropClick={false}

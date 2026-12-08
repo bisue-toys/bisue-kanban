@@ -105,6 +105,14 @@ export type KanbanAction =
       readonly overCardId?: string;
     }
   | {
+      readonly type: 'RESTORE_CARD_POSITIONS';
+      readonly positions: ReadonlyArray<{
+        readonly cardId: string;
+        readonly lineId: string;
+        readonly order: number;
+      }>;
+    }
+  | {
       readonly type: 'DUPLICATE_CARD';
       readonly cardId: string;
       readonly newCardId?: string;
@@ -525,6 +533,25 @@ export function kanbanReducer(
           action.overCardId,
         ),
       };
+
+    case 'RESTORE_CARD_POSITIONS': {
+      const posMap = new Map(
+        action.positions.map((p) => [p.cardId, { lineId: p.lineId, order: p.order }]),
+      );
+      return {
+        ...state,
+        cards: state.cards.map((card) => {
+          const restored = posMap.get(card.id);
+          if (!restored) return card;
+          const lineStillExists = state.lines.some(
+            (l) => l.id === restored.lineId && l.boardId === card.boardId,
+          );
+          return lineStillExists
+            ? { ...card, lineId: restored.lineId, order: restored.order }
+            : card;
+        }),
+      };
+    }
 
     case 'DUPLICATE_CARD': {
       const source = state.cards.find((c) => c.id === action.cardId);

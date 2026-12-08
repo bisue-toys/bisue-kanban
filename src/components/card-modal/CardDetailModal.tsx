@@ -18,11 +18,12 @@ import {
 } from 'lucide-react';
 import {
   getTodayLocalIso,
+  isValidIsoDate,
   normalizeTargetSchedule,
 } from '../../domain/filterRules';
 import { sortByOrder } from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
-import type { Card, Tag, TargetSchedule } from '../../domain/types';
+import type { Board, Card, Line, Tag, TargetSchedule } from '../../domain/types';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ModalDialog } from '../ui/ModalDialog';
@@ -83,16 +84,38 @@ export function CardDetailModal() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const tagDropdownRef = useRef<HTMLDivElement | null>(null);
+  const isTitleFocusedRef = useRef(false);
+  const lastCardIdRef = useRef<string | undefined>(undefined);
+  const lastSnapshotRef = useRef<{
+    readonly card: Card;
+    readonly board: Board;
+    readonly boardLines: readonly Line[];
+    readonly availableTags: readonly Tag[];
+  } | null>(null);
+
+  if (card && board) {
+    lastSnapshotRef.current = {
+      card,
+      board,
+      boardLines,
+      availableTags,
+    };
+  }
 
   const cardId = card?.id;
   const cardTitle = card?.title;
 
   useEffect(() => {
-    if (cardTitle !== undefined) {
+    const switchedCard = lastCardIdRef.current !== cardId;
+    if (switchedCard) {
+      lastCardIdRef.current = cardId;
+      isTitleFocusedRef.current = false;
+      setTagDropdownOpen(false);
+      setConfirmDeleteOpen(false);
+    }
+    if (cardTitle !== undefined && (switchedCard || !isTitleFocusedRef.current)) {
       setTitleDraft(cardTitle);
     }
-    setTagDropdownOpen(false);
-    setConfirmDeleteOpen(false);
   }, [cardId, cardTitle]);
 
   useEffect(() => {
@@ -109,43 +132,53 @@ export function CardDetailModal() {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [tagDropdownOpen]);
 
-  if (!card || !board) {
+  const isOpen = Boolean(card && board);
+  const activeSnapshot =
+    card && board
+      ? { card, board, boardLines, availableTags }
+      : lastSnapshotRef.current;
+
+  if (!activeSnapshot) {
     return null;
   }
 
-  const attachedTagSet = new Set(card.tagIds);
-  const attachedTags = availableTags.filter((t) => attachedTagSet.has(t.id));
-  const unattachedTags = availableTags.filter((t) => !attachedTagSet.has(t.id));
+  const displayCard = activeSnapshot.card;
+  const displayLines = activeSnapshot.boardLines;
+  const displayTags = activeSnapshot.availableTags;
+
+  const attachedTagSet = new Set(displayCard.tagIds);
+  const attachedTags = displayTags.filter((t) => attachedTagSet.has(t.id));
+  const unattachedTags = displayTags.filter((t) => !attachedTagSet.has(t.id));
 
   const scheduleMode: 'single' | 'range' =
-    card.targetSchedule?.mode === 'range' ? 'range' : 'single';
+    displayCard.targetSchedule?.mode === 'range' ? 'range' : 'single';
 
   const handleSwitchScheduleMode = (nextMode: 'single' | 'range') => {
     const today = getTodayLocalIso();
     if (nextMode === 'single') {
       const nextDate =
-        card.targetSchedule?.mode === 'range'
-          ? card.targetSchedule.startDate
-          : card.targetSchedule?.date ?? today;
+        displayCard.targetSchedule?.mode === 'range'
+          ? displayCard.targetSchedule.startDate
+          : displayCard.targetSchedule?.date ?? today;
       dispatch({
         type: 'UPDATE_CARD',
-        cardId: card.id,
+        cardId: displayCard.id,
         patch: {
           targetSchedule: { mode: 'single', date: nextDate },
         },
       });
     } else {
       const start =
-        card.targetSchedule?.mode === 'single'
-          ? card.targetSchedule.date
-          : card.targetSchedule?.startDate ?? today;
+        displayCard.targetSchedule?.mode === 'single'
+          ? displayCard.targetSchedule.date
+          : displayCard.targetSchedule?.startDate ?? today;
       const end =
-        card.targetSchedule?.mode === 'single'
-          ? card.targetSchedule.date
-          : card.targetSchedule?.endDate ?? start;
+        displayCard.targetSchedule?.mode === 'single'
+          ? displayCard.targetSchedule.date
+          : displayCard.targetSchedule?.endDate ?? start;
       dispatch({
         type: 'UPDATE_CARD',
-        cardId: card.id,
+        cardId: displayCard.id,
         patch: {
           targetSchedule: normalizeTargetSchedule({
             mode: 'range',
@@ -160,7 +193,7 @@ export function CardDetailModal() {
   const updateSchedule = (nextSchedule: TargetSchedule | null) => {
     dispatch({
       type: 'UPDATE_CARD',
-      cardId: card.id,
+      cardId: displayCard.id,
       patch: { targetSchedule: nextSchedule },
     });
   };
@@ -168,24 +201,28 @@ export function CardDetailModal() {
   const attachTag = (tag: Tag) => {
     dispatch({
       type: 'UPDATE_CARD',
-      cardId: card.id,
-      patch: { tagIds: [...card.tagIds, tag.id] },
+      cardId: displayCard.id,
+      patch: { tagIds: [...displayCard.tagIds, tag.id] },
     });
   };
 
   const detachTag = (tagId: string) => {
     dispatch({
       type: 'UPDATE_CARD',
-      cardId: card.id,
-      patch: { tagIds: card.tagIds.filter((id) => id !== tagId) },
+      cardId: displayCard.id,
+      patch: { tagIds: displayCard.tagIds.filter((id) => id !== tagId) },
     });
   };
 
   return (
     <>
       <ModalDialog
-        open={Boolean(card)}
-        onClose={closeCardModal}
+        open={isOpen}
+        onClose={() => {
+          if (isOpen) {
+            closeCardModal();
+          }
+        }}
         ariaLabelledBy={headingId}
         maxWidthClassName="max-w-[1120px]"
       >
@@ -194,17 +231,17 @@ export function CardDetailModal() {
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <select
               aria-label="소속 라인 변경"
-              value={card.lineId}
+              value={displayCard.lineId}
               onChange={(e) =>
                 dispatch({
                   type: 'UPDATE_CARD',
-                  cardId: card.id,
+                  cardId: displayCard.id,
                   patch: { lineId: e.target.value },
                 })
               }
               className="shrink-0 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.25 text-xs font-bold text-indigo-700 focus:border-indigo-500 focus:outline-none"
             >
-              {boardLines.map((line) => (
+              {displayLines.map((line) => (
                 <option key={line.id} value={line.id}>
                   {line.title}
                 </option>
@@ -212,26 +249,30 @@ export function CardDetailModal() {
             </select>
 
             <h1 id={headingId} className="sr-only">
-              {card.title} 카드 상세 편집
+              {displayCard.title} 카드 상세 편집
             </h1>
             <input
               type="text"
               aria-label="카드 제목"
               value={titleDraft}
+              onFocus={() => {
+                isTitleFocusedRef.current = true;
+              }}
               onChange={(e) => {
                 const val = e.target.value;
                 setTitleDraft(val);
                 if (val.trim()) {
                   dispatch({
                     type: 'UPDATE_CARD',
-                    cardId: card.id,
+                    cardId: displayCard.id,
                     patch: { title: val.trim() },
                   });
                 }
               }}
               onBlur={() => {
+                isTitleFocusedRef.current = false;
                 if (!titleDraft.trim()) {
-                  setTitleDraft(card.title);
+                  setTitleDraft(displayCard.title);
                 } else {
                   setTitleDraft(titleDraft.trim());
                 }
@@ -281,12 +322,12 @@ export function CardDetailModal() {
               }
             >
               <LazyWysiwygMarkdownEditor
-                cardId={card.id}
-                markdown={card.contentMarkdown}
+                cardId={displayCard.id}
+                markdown={displayCard.contentMarkdown}
                 onChangeMarkdown={(nextMarkdown) =>
                   dispatch({
                     type: 'UPDATE_CARD',
-                    cardId: card.id,
+                    cardId: displayCard.id,
                     patch: { contentMarkdown: nextMarkdown },
                   })
                 }
@@ -336,6 +377,7 @@ export function CardDetailModal() {
                 >
                   <button
                     type="button"
+                    aria-expanded={tagDropdownOpen}
                     onClick={() => setTagDropdownOpen((prev) => !prev)}
                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.75 text-[11px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
                   >
@@ -393,7 +435,7 @@ export function CardDetailModal() {
                 <span className="text-xs font-bold text-slate-600">
                   목표 일정
                 </span>
-                {card.targetSchedule ? (
+                {displayCard.targetSchedule ? (
                   <button
                     type="button"
                     onClick={() => updateSchedule(null)}
@@ -407,9 +449,14 @@ export function CardDetailModal() {
               <div className="mb-2 flex gap-1 rounded-lg bg-slate-100 p-0.75">
                 <button
                   type="button"
+                  aria-pressed={
+                    displayCard.targetSchedule !== null &&
+                    scheduleMode === 'single'
+                  }
                   onClick={() => handleSwitchScheduleMode('single')}
                   className={`flex-1 rounded-md py-1 text-[11.5px] transition-colors ${
-                    card.targetSchedule !== null && scheduleMode === 'single'
+                    displayCard.targetSchedule !== null &&
+                    scheduleMode === 'single'
                       ? 'bg-white font-bold text-indigo-700 shadow-2xs'
                       : 'font-semibold text-slate-600 hover:text-slate-900'
                   }`}
@@ -418,9 +465,14 @@ export function CardDetailModal() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={
+                    displayCard.targetSchedule !== null &&
+                    scheduleMode === 'range'
+                  }
                   onClick={() => handleSwitchScheduleMode('range')}
                   className={`flex-1 rounded-md py-1 text-[11.5px] transition-colors ${
-                    card.targetSchedule !== null && scheduleMode === 'range'
+                    displayCard.targetSchedule !== null &&
+                    scheduleMode === 'range'
                       ? 'bg-white font-bold text-indigo-700 shadow-2xs'
                       : 'font-semibold text-slate-600 hover:text-slate-900'
                   }`}
@@ -429,24 +481,30 @@ export function CardDetailModal() {
                 </button>
               </div>
 
-              {card.targetSchedule?.mode === 'range' ? (
+              {displayCard.targetSchedule?.mode === 'range' ? (
                 <div className="flex items-center gap-1.5">
                   <input
                     type="date"
                     aria-label="목표 시작일"
-                    value={card.targetSchedule.startDate}
+                    value={displayCard.targetSchedule.startDate}
                     onChange={(e) => {
-                      if (!e.target.value) return;
-                      updateSchedule(
-                        normalizeTargetSchedule({
-                          mode: 'range',
-                          startDate: e.target.value,
-                          endDate:
-                            card.targetSchedule?.mode === 'range'
-                              ? card.targetSchedule.endDate
-                              : e.target.value,
-                        }),
-                      );
+                      const nextStart = e.target.value;
+                      if (!nextStart || !isValidIsoDate(nextStart)) return;
+                      const curEnd =
+                        displayCard.targetSchedule?.mode === 'range'
+                          ? displayCard.targetSchedule.endDate
+                          : nextStart;
+                      const nextEnd =
+                        nextStart >= '1900-01-01' && nextStart > curEnd
+                          ? nextStart
+                          : curEnd >= nextStart
+                            ? curEnd
+                            : nextStart;
+                      updateSchedule({
+                        mode: 'range',
+                        startDate: nextStart,
+                        endDate: nextEnd,
+                      });
                     }}
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                   />
@@ -456,19 +514,25 @@ export function CardDetailModal() {
                   <input
                     type="date"
                     aria-label="목표 종료일"
-                    value={card.targetSchedule.endDate}
+                    value={displayCard.targetSchedule.endDate}
                     onChange={(e) => {
-                      if (!e.target.value) return;
-                      updateSchedule(
-                        normalizeTargetSchedule({
-                          mode: 'range',
-                          startDate:
-                            card.targetSchedule?.mode === 'range'
-                              ? card.targetSchedule.startDate
-                              : e.target.value,
-                          endDate: e.target.value,
-                        }),
-                      );
+                      const nextEnd = e.target.value;
+                      if (!nextEnd || !isValidIsoDate(nextEnd)) return;
+                      const curStart =
+                        displayCard.targetSchedule?.mode === 'range'
+                          ? displayCard.targetSchedule.startDate
+                          : nextEnd;
+                      const nextStart =
+                        nextEnd >= '1900-01-01' && nextEnd < curStart
+                          ? nextEnd
+                          : curStart <= nextEnd
+                            ? curStart
+                            : nextEnd;
+                      updateSchedule({
+                        mode: 'range',
+                        startDate: nextStart,
+                        endDate: nextEnd,
+                      });
                     }}
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                   />
@@ -478,8 +542,8 @@ export function CardDetailModal() {
                   type="date"
                   aria-label="목표 날짜"
                   value={
-                    card.targetSchedule?.mode === 'single'
-                      ? card.targetSchedule.date
+                    displayCard.targetSchedule?.mode === 'single'
+                      ? displayCard.targetSchedule.date
                       : ''
                   }
                   onChange={(e) => {
@@ -495,8 +559,8 @@ export function CardDetailModal() {
 
             {/* 3. Grouped Checklists Section */}
             <ChecklistGroupList
-              cardId={card.id}
-              groups={card.checklistGroups}
+              cardId={displayCard.id}
+              groups={displayCard.checklistGroups}
             />
 
             {/* 4. Separated Card Actions & Destructive Footer */}
@@ -505,7 +569,7 @@ export function CardDetailModal() {
                 <button
                   type="button"
                   onClick={() => {
-                    const newId = duplicateCard(card.id);
+                    const newId = duplicateCard(displayCard.id);
                     if (newId) {
                       openCardModal(newId);
                     }
@@ -518,7 +582,7 @@ export function CardDetailModal() {
                 <button
                   type="button"
                   onClick={() => {
-                    dispatch({ type: 'ARCHIVE_CARD', cardId: card.id });
+                    dispatch({ type: 'ARCHIVE_CARD', cardId: displayCard.id });
                     closeCardModal();
                   }}
                   className="inline-flex items-center gap-1.25 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.75 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
@@ -543,11 +607,11 @@ export function CardDetailModal() {
       <ConfirmDialog
         open={confirmDeleteOpen}
         title="카드 삭제"
-        description={`"${card.title}" 카드를 삭제하시겠습니까? 카드 내용과 체크리스트가 모두 영구 삭제됩니다.`}
+        description={`"${displayCard.title}" 카드를 삭제하시겠습니까? 카드 내용과 체크리스트가 모두 영구 삭제됩니다.`}
         confirmLabel="카드 삭제"
         onCancel={() => setConfirmDeleteOpen(false)}
         onConfirm={() => {
-          dispatch({ type: 'DELETE_CARD', cardId: card.id });
+          dispatch({ type: 'DELETE_CARD', cardId: displayCard.id });
           setConfirmDeleteOpen(false);
           closeCardModal();
         }}

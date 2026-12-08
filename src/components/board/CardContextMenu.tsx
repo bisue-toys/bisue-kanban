@@ -255,22 +255,9 @@ export const CardContextMenu = forwardRef<
     [],
   );
 
-  // Install unsupported-browser focusgroup ARIA role & roving arrow fallback only when native focusgroup is absent
-  useEffect(() => {
-    if (supportsNativeFocusGroup) return;
-    const groups = [
-      rootGroupRef.current,
-      tagSubGroupRef.current,
-      moveSubGroupRef.current,
-    ].filter((g): g is HTMLDivElement => g !== null);
-
-    for (const group of groups) {
-      group.setAttribute('role', 'menu');
-      group
-        .querySelectorAll('button:not([role])')
-        .forEach((btn) => btn.setAttribute('role', 'menuitem'));
-    }
-  }, [availableTags.length, otherLines.length]);
+  // Declarative fallback ARIA roles when native focusgroup is unavailable
+  const fallbackMenuRole = !supportsNativeFocusGroup ? 'menu' : undefined;
+  const fallbackItemRole = !supportsNativeFocusGroup ? 'menuitem' : undefined;
 
   // Root popover beforetoggle / toggle synchronization
   useEffect(() => {
@@ -549,20 +536,6 @@ export const CardContextMenu = forwardRef<
       } as Record<string, string>)
     : {};
 
-  const invokerTagAttrs = supportsInvokerCommands
-    ? ({
-        commandfor: tagSubMenuId,
-        command: 'toggle-popover',
-      } as Record<string, string>)
-    : {};
-
-  const invokerMoveAttrs = supportsInvokerCommands
-    ? ({
-        commandfor: moveSubMenuId,
-        command: 'toggle-popover',
-      } as Record<string, string>)
-    : {};
-
   const focusGroupAttr = {
     focusgroup: 'menu nomemory',
   } as Record<string, string>;
@@ -642,12 +615,14 @@ export const CardContextMenu = forwardRef<
         <div
           ref={rootGroupRef}
           {...focusGroupAttr}
+          role={fallbackMenuRole}
           aria-labelledby={triggerId}
           onKeyDown={(e) => handleGroupKeyDown(e, rootGroupRef.current)}
           className="kb-menu-group"
         >
           <button
             type="button"
+            role={fallbackItemRole}
             onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
             onClick={() => {
               closeAllMenus(false);
@@ -660,6 +635,7 @@ export const CardContextMenu = forwardRef<
 
           <button
             type="button"
+            role={fallbackItemRole}
             onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
             onClick={() => {
               closeAllMenus(false);
@@ -672,6 +648,7 @@ export const CardContextMenu = forwardRef<
 
           <button
             type="button"
+            role={fallbackItemRole}
             onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
             onClick={() => {
               closeAllMenus(true);
@@ -689,9 +666,9 @@ export const CardContextMenu = forwardRef<
             ref={tagSubTriggerRef}
             id={tagSubTriggerId}
             type="button"
+            role={fallbackItemRole}
             aria-haspopup="menu"
             aria-expanded={isTagSubOpen}
-            {...invokerTagAttrs}
             onPointerMove={(e) => {
               const hit = document.elementFromPoint(e.clientX, e.clientY);
               if (!hit || !e.currentTarget.contains(hit)) return;
@@ -714,9 +691,7 @@ export const CardContextMenu = forwardRef<
               }
             }}
             onClick={() => {
-              if (!supportsInvokerCommands) {
-                previewSubmenu('tags', false);
-              }
+              previewSubmenu('tags', false);
             }}
           >
             <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -735,6 +710,7 @@ export const CardContextMenu = forwardRef<
             <div
               ref={tagSubGroupRef}
               {...focusGroupAttr}
+              role={fallbackMenuRole}
               aria-labelledby={tagSubTriggerId}
               onKeyDown={(e) =>
                 handleGroupKeyDown(e, tagSubGroupRef.current, {
@@ -784,6 +760,7 @@ export const CardContextMenu = forwardRef<
 
               <button
                 type="button"
+                role={fallbackItemRole}
                 onPointerMove={(e) => handlePlainItemPointerMove(e, false)}
                 onClick={() => {
                   closeAllMenus(false);
@@ -803,9 +780,9 @@ export const CardContextMenu = forwardRef<
                 ref={moveSubTriggerRef}
                 id={moveSubTriggerId}
                 type="button"
+                role={fallbackItemRole}
                 aria-haspopup="menu"
                 aria-expanded={isMoveSubOpen}
-                {...invokerMoveAttrs}
                 onPointerMove={(e) => {
                   const hit = document.elementFromPoint(e.clientX, e.clientY);
                   if (!hit || !e.currentTarget.contains(hit)) return;
@@ -828,9 +805,7 @@ export const CardContextMenu = forwardRef<
                   }
                 }}
                 onClick={() => {
-                  if (!supportsInvokerCommands) {
-                    previewSubmenu('move', false);
-                  }
+                  previewSubmenu('move', false);
                 }}
               >
                 <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -849,6 +824,7 @@ export const CardContextMenu = forwardRef<
                 <div
                   ref={moveSubGroupRef}
                   {...focusGroupAttr}
+                  role={fallbackMenuRole}
                   aria-labelledby={moveSubTriggerId}
                   onKeyDown={(e) =>
                     handleGroupKeyDown(e, moveSubGroupRef.current, {
@@ -862,6 +838,7 @@ export const CardContextMenu = forwardRef<
                     <button
                       key={targetLine.id}
                       type="button"
+                      role={fallbackItemRole}
                       onPointerMove={(e) =>
                         handlePlainItemPointerMove(e, false)
                       }
@@ -883,6 +860,7 @@ export const CardContextMenu = forwardRef<
 
           <button
             type="button"
+            role={fallbackItemRole}
             onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
             onClick={() => {
               closeAllMenus(false);
@@ -895,6 +873,7 @@ export const CardContextMenu = forwardRef<
 
           <button
             type="button"
+            role={fallbackItemRole}
             className="kb-menu-danger"
             onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
             onClick={() => {

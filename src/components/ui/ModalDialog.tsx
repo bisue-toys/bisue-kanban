@@ -105,6 +105,16 @@ export function ModalDialog({
     }
   }, [open, animateCloseDialog]);
 
+  // Guarantee native dialog.close() focus restoration even if parent unmounts abruptly
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    return () => {
+      if (dialog?.open) {
+        dialog.close();
+      }
+    };
+  }, []);
+
   const isPointerOutsideDialog = (
     event: ReactPointerEvent<HTMLDialogElement>,
     dialog: HTMLDialogElement,

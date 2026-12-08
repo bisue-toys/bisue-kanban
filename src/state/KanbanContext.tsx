@@ -152,6 +152,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const lastRemoteSnapshotRef = useRef<KanbanData | null>(null);
   const tabBroadcastTimerRef = useRef<number | null>(null);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
+  const openedCardViaPushRef = useRef(false);
   const exposedData = useMemo(
     () => (isTutorialOpen ? createTutorialPreviewKanbanData(data) : data),
     [data, isTutorialOpen],
@@ -256,13 +257,15 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       setActiveCardId(reconciled.cardId);
       setIsHydrated(true);
 
-      const isDeepLinkedModalOrTags =
+      const isDeepLinkedExistingEntity =
         parsedOnHydrate.hasExplicitRoute &&
+        (actualData.cards.length > 0 || actualData.tags.length > 0) &&
         (reconciled.cardId !== null || reconciled.view === 'tags');
 
-      if (!hasCompletedTutorial() && !isDeepLinkedModalOrTags) {
+      if (!hasCompletedTutorial() && !isDeepLinkedExistingEntity) {
         setIsTutorialOpen(true);
       } else if (
+        !isDeepLinkedExistingEntity &&
         shouldAutoOpenInitialSetup({
           initialSetupCompleted: hasCompletedInitialSetup(),
           isPristineWorkspace: isPristineInitialWorkspace(actualData),
@@ -338,6 +341,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         preferredBoardIdRef.current,
       );
 
+      if (reconciled.cardId === null) {
+        openedCardViaPushRef.current = false;
+      }
       nextHistoryModeRef.current = 'replace';
       setActiveView(reconciled.view);
       setActiveCardId(reconciled.cardId);
@@ -350,10 +356,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    window.addEventListener('popstate', applyHashFromLocation);
     window.addEventListener('hashchange', applyHashFromLocation);
     return () => {
-      window.removeEventListener('popstate', applyHashFromLocation);
       window.removeEventListener('hashchange', applyHashFromLocation);
     };
   }, [isHydrated]);
@@ -501,18 +505,34 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       const targetCard = exposedDataRef.current.cards.find(
         (c) => c.id === cardId,
       );
-      nextHistoryModeRef.current = 'push';
+      const pushEntry = !isTutorialOpenRef.current && activeCardId === null;
+      nextHistoryModeRef.current = pushEntry ? 'push' : 'replace';
+      if (pushEntry) {
+        openedCardViaPushRef.current = true;
+      }
       if (targetCard) {
         setPreferredBoardId(targetCard.boardId);
       }
       setActiveView('board');
       setActiveCardId(cardId);
     },
-    [],
+    [activeCardId],
   );
 
   const closeCardModal = useCallback(() => {
-    nextHistoryModeRef.current = 'push';
+    if (
+      openedCardViaPushRef.current &&
+      !isTutorialOpenRef.current &&
+      typeof window !== 'undefined'
+    ) {
+      openedCardViaPushRef.current = false;
+      setActiveCardId(null);
+      nextHistoryModeRef.current = 'replace';
+      window.history.back();
+      return;
+    }
+    openedCardViaPushRef.current = false;
+    nextHistoryModeRef.current = 'replace';
     setActiveCardId(null);
   }, []);
 
