@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { BoardView } from './components/board/BoardView';
 import { CardDetailModal } from './components/card-modal/CardDetailModal';
 import { Sidebar } from './components/layout/Sidebar';
+import { InitialSetupWizard } from './components/setup/InitialSetupWizard';
 import { TagManagementView } from './components/tags/TagManagementView';
 import { OnboardingTutorial } from './components/tutorial/OnboardingTutorial';
 import { createId } from './domain/id';
@@ -67,6 +68,7 @@ function KanbanWorkspaceShell() {
         )}
       </main>
       <CardDetailModal />
+      <InitialSetupWizard />
       <OnboardingTutorial />
     </div>
   );

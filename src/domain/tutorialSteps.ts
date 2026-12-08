@@ -166,13 +166,13 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   },
   {
     id: 'backup-and-replay',
-    badge: '8. 백업 & 가이드 다시 보기',
-    title: 'JSON 백업 · 복원 및 튜토리얼 다시 보기',
+    badge: '8. 백업 & 초기 맞춤 설정',
+    title: '로컬 자동 백업 · 가이드 및 초기 데이터 설정',
     description:
-      '브라우저에 저장된 전체 데이터는 언제든 JSON 파일로 내보내 백업하거나 다시 가져와 복원할 수 있습니다.',
+      '브라우저에 저장된 전체 데이터는 로컬 JSON 파일 자동 연결이나 수동 백업/복원으로 언제든 안전하게 보관할 수 있습니다.',
     tips: [
       "'로컬 파일 자동 연결 (.json)'로 내 PC 파일에 실시간 자동 백업하거나 'JSON 내보내기 / 가져오기'를 활용하세요.",
-      "기능이 다시 궁금할 때는 언제든 이곳의 '튜토리얼 다시 보기' 버튼을 눌러 가이드를 실행할 수 있습니다!",
+      "가이드를 마치면 곧바로 추천 태그와 보드 이름을 직접 고르는 '초기 워크스페이스 맞춤 설정'으로 이어집니다!",
     ],
     targetSelector: '[data-tour="sidebar-footer"]',
     placement: 'right',

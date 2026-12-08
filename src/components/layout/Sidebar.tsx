@@ -16,6 +16,7 @@ import {
   Trash2,
   Unlink,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import {
   createBackupEnvelope,
@@ -47,6 +48,7 @@ export function Sidebar() {
     openTagManagement,
     toggleSidebarCollapsed,
     startTutorial,
+    openInitialSetup,
     resetAllSiteData,
     resetBoardFilter,
     connectLocalSyncFile,
@@ -119,6 +121,15 @@ export function Sidebar() {
         </div>
 
         <div className="flex flex-col items-center gap-2">
+          <button
+            type="button"
+            onClick={openInitialSetup}
+            title="초기 설정 도우미"
+            aria-label="초기 설정 도우미"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
+          >
+            <Wand2 className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={startTutorial}
@@ -445,19 +456,24 @@ export function Sidebar() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={startTutorial}
-            className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.75 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
-          >
-            <span className="flex items-center gap-2">
-              <HelpCircle className="h-3.5 w-3.5 text-indigo-600" />
-              <span>튜토리얼 다시 보기</span>
-            </span>
-            <span className="text-[10.5px] font-medium text-slate-400">
-              기능 가이드
-            </span>
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={openInitialSetup}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.75 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
+            >
+              <Wand2 className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+              <span className="truncate">초기 설정</span>
+            </button>
+            <button
+              type="button"
+              onClick={startTutorial}
+              className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.75 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
+            >
+              <HelpCircle className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+              <span className="truncate">튜토리얼</span>
+            </button>
+          </div>
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
             <div className="mb-1.5 text-[11px] font-semibold text-slate-500">

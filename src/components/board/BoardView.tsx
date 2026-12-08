@@ -16,7 +16,7 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
-import { Plus } from 'lucide-react';
+import { Plus, Wand2 } from 'lucide-react';
 import {
   filterCardsForBoard,
   getTodayLocalIso,
@@ -63,9 +63,11 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     data,
     boardFilter,
     tempExemptCardIds,
+    isTutorialOpen,
     dispatch,
     openCardModal,
     openTagManagement,
+    openInitialSetup,
     createInlineCardAtTop,
     duplicateCard,
   } = useKanban();
@@ -304,6 +306,31 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           })
         }
       />
+
+      {!isTutorialOpen &&
+      allBoardCards.length === 0 &&
+      archivedBoardCards.length === 0 &&
+      data.tags.length === 0 ? (
+        <div className="kb-surface-enter mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-2.75">
+          <div className="flex items-center gap-2.5 text-xs text-slate-700">
+            <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
+              <Wand2 className="h-3.5 w-3.5" />
+            </span>
+            <span>
+              아직 등록된 태그와 카드가 없습니다. 각 라인의{' '}
+              <strong className="font-semibold text-slate-900">+</strong> 버튼으로 바로 카드를 추가하거나 추천 예시로 초기 태그를 한 번에 세팅해 보세요.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={openInitialSetup}
+            className="inline-flex shrink-0 items-center gap-1.25 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+          >
+            <Wand2 className="h-3.25 w-3.25" />
+            <span>초기 태그 · 보드 설정하기</span>
+          </button>
+        </div>
+      ) : null}
 
       {boardLines.length === 0 && !isAddingLine ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
