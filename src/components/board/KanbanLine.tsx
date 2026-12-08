@@ -28,6 +28,7 @@ export interface KanbanLineProps {
   readonly onOpenCard: (cardId: string) => void;
   readonly onRenameLine: (lineId: string, title: string) => void;
   readonly onDeleteLine: (lineId: string) => void;
+  readonly isFirstLine?: boolean;
 }
 
 export function KanbanLine({
@@ -41,6 +42,7 @@ export function KanbanLine({
   onOpenCard,
   onRenameLine,
   onDeleteLine,
+  isFirstLine = false,
 }: KanbanLineProps) {
   const [isCreatingCard, setIsCreatingCard] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -185,6 +187,7 @@ export function KanbanLine({
 
             <button
               type="button"
+              data-tour={isFirstLine ? 'line-add-card' : undefined}
               onClick={() => setIsCreatingCard(true)}
               title="이 라인에 새 카드 추가"
               aria-label={`${line.title} 라인에 새 카드 추가`}
@@ -218,13 +221,16 @@ export function KanbanLine({
             items={cardSortableIds}
             strategy={verticalListSortingStrategy}
           >
-            {visibleCards.map((card) => (
+            {visibleCards.map((card, idx) => (
               <KanbanCard
                 key={card.id}
                 card={card}
                 tagMap={tagMap}
                 compactView={compactView}
                 onClick={onOpenCard}
+                dataTour={
+                  isFirstLine && idx === 0 ? 'board-first-card' : undefined
+                }
               />
             ))}
           </SortableContext>

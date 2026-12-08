@@ -262,32 +262,38 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           onDragCancel={() => setActiveDragCardId(null)}
         >
           <div className="flex flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-6 py-5">
-            <SortableContext
-              items={lineSortableIds}
-              strategy={horizontalListSortingStrategy}
+            <div
+              data-tour="board-lines"
+              className="flex max-h-full items-start gap-4"
             >
-              {boardLines.map((line) => (
-                <KanbanLine
-                  key={line.id}
-                  line={line}
-                  visibleCards={visibleCardsByLineId.get(line.id) ?? []}
-                  totalCardCount={totalCountByLineId.get(line.id) ?? 0}
-                  isFilterActive={filterActive}
-                  compactView={board.compactView}
-                  tagMap={tagMap}
-                  onCreateCardAtTop={(lineId, title) => {
-                    createInlineCardAtTop(board.id, lineId, title);
-                  }}
-                  onOpenCard={openCardModal}
-                  onRenameLine={(lineId, title) =>
-                    dispatch({ type: 'RENAME_LINE', lineId, title })
-                  }
-                  onDeleteLine={(lineId) =>
-                    dispatch({ type: 'DELETE_LINE', lineId })
-                  }
-                />
-              ))}
-            </SortableContext>
+              <SortableContext
+                items={lineSortableIds}
+                strategy={horizontalListSortingStrategy}
+              >
+                {boardLines.map((line, index) => (
+                  <KanbanLine
+                    key={line.id}
+                    line={line}
+                    isFirstLine={index === 0}
+                    visibleCards={visibleCardsByLineId.get(line.id) ?? []}
+                    totalCardCount={totalCountByLineId.get(line.id) ?? 0}
+                    isFilterActive={filterActive}
+                    compactView={board.compactView}
+                    tagMap={tagMap}
+                    onCreateCardAtTop={(lineId, title) => {
+                      createInlineCardAtTop(board.id, lineId, title);
+                    }}
+                    onOpenCard={openCardModal}
+                    onRenameLine={(lineId, title) =>
+                      dispatch({ type: 'RENAME_LINE', lineId, title })
+                    }
+                    onDeleteLine={(lineId) =>
+                      dispatch({ type: 'DELETE_LINE', lineId })
+                    }
+                  />
+                ))}
+              </SortableContext>
+            </div>
 
             {/* Add New Line Column */}
             {isAddingLine ? (

@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { sortByOrder } from '../../domain/orderRules';
+import {
+  computeCoachmarkPosition,
+  TUTORIAL_STEPS,
+  type RectBox,
+} from '../../domain/tutorialSteps';
+import { useKanban } from '../../state/useKanban';
+
+const CARD_WIDTH = 392;
+const ESTIMATED_CARD_HEIGHT = 285;
+
+export function OnboardingTutorial() {
+  const {
+    data,
+    activeView,
+    activeBoard,
+    activeCardId,
+    isTutorialOpen,
+    openTagManagement,
+    returnToBoardView,
+    openCardModal,
+    closeCardModal,
+    ensureSidebarExpanded,
+    dismissTutorial,
+  } = useKanban();
+
+  const titleId = useId();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const cardBoxRef = useRef<HTMLDivElement | null>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  const [stepIndex, setStepIndex] = useState(0);
+  const [targetRect, setTargetRect] = useState<RectBox | null>(null);
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
+  const [measuredCardHeight, setMeasuredCardHeight] = useState(
+    ESTIMATED_CARD_HEIGHT,
+  );
+
+  // Reset to step 0 each time tutorial opens
+  useEffect(() => {
+    if (isTutorialOpen) {
+      setStepIndex(0);
+    }
+  }, [isTutorialOpen]);
+
+  const currentStep = TUTORIAL_STEPS[stepIndex] ?? TUTORIAL_STEPS[0]!;
+  const isFirstStep = stepIndex === 0;
+  const isLastStep = stepIndex === TUTORIAL_STEPS.length - 1;
+
+  // Orchestrate required app scene (expanded sidebar, board vs tag view, sample card modal)
+  useEffect(() => {
+    if (!isTutorialOpen) return;
+
+    if (currentStep.scene.requireExpandedSidebar) {
+      ensureSidebarExpanded();
+    }
+
+    if (currentStep.scene.view === 'tags') {
+      if (activeView !== 'tags') {
+        openTagManagement();
+      }
+      return;
+    }
+
+    if (activeView !== 'board') {
+      returnToBoardView();
+    }
+
+    if (currentStep.scene.openSampleCardModal) {
+      if (!activeCardId && activeBoard) {
+        const boardLines = sortByOrder(
+          data.lines.filter((l) => l.boardId === activeBoard.id),
+        );
+        let sampleCardId: string | null = null;
+        for (const line of boardLines) {
+          const firstInLine = sortByOrder(
+            data.cards.filter((c) => c.lineId === line.id),
+          )[0];
+          if (firstInLine) {
+            sampleCardId = firstInLine.id;
+            break;
+          }
+        }
+        if (sampleCardId) {
+          openCardModal(sampleCardId);
+        }
+      }
+    } else if (activeCardId) {
+      closeCardModal();
+    }
+  }, [
+    isTutorialOpen,
+    currentStep,
+    activeView,
+    activeBoard,
+    activeCardId,
+    data.lines,
+    data.cards,
+    ensureSidebarExpanded,
+    openTagManagement,
+    returnToBoardView,
+    openCardModal,
+    closeCardModal,
+  ]);
+
+  // Promote tour overlay to top layer via native `popover="manual"` AFTER any modal `<dialog>` opens
+  useEffect(() => {
+    const el = popoverRef.current as
+      | (HTMLDivElement & {
+          showPopover?: () => void;
+          hidePopover?: () => void;
+        })
+      | null;
+    if (!el || typeof el.showPopover !== 'function') return;
+
+    if (!isTutorialOpen) {
+      if (el.matches(':popover-open')) {
+        el.hidePopover?.();
+      }
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover?.();
+        }
+        el.showPopover?.();
+        primaryBtnRef.current?.focus();
+      } catch {
+        // Ignore if detached
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [isTutorialOpen, stepIndex, activeCardId, activeView]);
+
+  const measureTarget = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    setViewport({ width: window.innerWidth, height: window.innerHeight });
+
+    if (cardBoxRef.current) {
+      const h = cardBoxRef.current.getBoundingClientRect().height;
+      if (h > 0) setMeasuredCardHeight(h);
+    }
+
+    if (!currentStep.targetSelector) {
+      setTargetRect(null);
+      return;
+    }
+
+    const target = document.querySelector(currentStep.targetSelector);
+    if (!target) {
+      setTargetRect(null);
+      return;
+    }
+
+    const rect = target.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setTargetRect(null);
+      return;
+    }
+
+    const pad = 6;
+    setTargetRect({
+      top: Math.max(4, rect.top - pad),
+      left: Math.max(4, rect.left - pad),
+      width: Math.min(window.innerWidth - 8, rect.width + pad * 2),
+      height: Math.min(window.innerHeight - 8, rect.height + pad * 2),
+    });
+  }, [currentStep.targetSelector]);
+
+  useEffect(() => {
+    if (!isTutorialOpen) return;
+
+    const timer1 = window.setTimeout(measureTarget, 30);
+    const timer2 = window.setTimeout(measureTarget, 140);
+
+    window.addEventListener('resize', measureTarget);
+    window.addEventListener('scroll', measureTarget, true);
+
+    return () => {
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
+      window.removeEventListener('resize', measureTarget);
+      window.removeEventListener('scroll', measureTarget, true);
+    };
+  }, [isTutorialOpen, stepIndex, activeView, activeCardId, measureTarget]);
+
+  const handleNext = useCallback(() => {
+    if (isLastStep) {
+      dismissTutorial();
+    } else {
+      setStepIndex((idx) => Math.min(TUTORIAL_STEPS.length - 1, idx + 1));
+    }
+  }, [isLastStep, dismissTutorial]);
+
+  const handlePrev = useCallback(() => {
+    setStepIndex((idx) => Math.max(0, idx - 1));
+  }, []);
+
+  useEffect(() => {
+    if (!isTutorialOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissTutorial();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleNext();
+      } else if (e.key === 'ArrowLeft' && !isFirstStep) {
+        e.preventDefault();
+        handlePrev();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isTutorialOpen, isFirstStep, handleNext, handlePrev, dismissTutorial]);
+
+  if (!isTutorialOpen) {
+    return null;
+  }
+
+  const coachmarkPos = computeCoachmarkPosition(
+    targetRect,
+    viewport,
+    { width: CARD_WIDTH, height: measuredCardHeight },
+    currentStep.placement,
+  );
+
+  const manualPopoverAttr = { popover: 'manual' } as Record<string, string>;
+
+  return (
+    <div
+      ref={popoverRef}
+      {...manualPopoverAttr}
+      role="dialog"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-[9999] m-0 h-screen w-screen max-w-none border-0 bg-transparent p-0 text-slate-900 outline-none"
+    >
+      {/* Dimmed Backdrop / Spotlight Cutout */}
+      {targetRect ? (
+        <div
+          aria-hidden="true"
+          style={{
+            top: `${targetRect.top}px`,
+            left: `${targetRect.left}px`,
+            width: `${targetRect.width}px`,
+            height: `${targetRect.height}px`,
+            boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.52)',
+          }}
+          className="pointer-events-none fixed rounded-xl ring-2 ring-indigo-500 transition-all duration-200"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 bg-slate-900/55 backdrop-blur-[1.5px]"
+        />
+      )}
+
+      {/* Interactive Coachmark Card */}
+      <div
+        ref={cardBoxRef}
+        style={{
+          top: `${coachmarkPos.top}px`,
+          left: `${coachmarkPos.left}px`,
+          width: `min(${CARD_WIDTH}px, calc(100vw - 2rem))`,
+        }}
+        className="fixed flex flex-col gap-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl transition-all duration-200"
+      >
+        {/* Top Row: Step Badge + Counter + Skip/Close */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.75 text-[11px] font-bold text-indigo-700">
+              <Sparkles className="h-3 w-3" />
+              <span>{currentStep.badge}</span>
+            </span>
+            <span className="text-[11px] font-semibold text-slate-400">
+              {stepIndex + 1} / {TUTORIAL_STEPS.length}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={dismissTutorial}
+            title="튜토리얼 건너뛰기"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <span>건너뛰기</span>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Heading & Description */}
+        <div className="flex flex-col gap-1.5">
+          <h2
+            id={titleId}
+            className="text-[15.5px] leading-snug font-bold tracking-tight text-slate-900"
+          >
+            {currentStep.title}
+          </h2>
+          <p className="text-[13px] leading-relaxed text-slate-600">
+            {currentStep.description}
+          </p>
+        </div>
+
+        {/* Tips Box */}
+        <ul className="flex flex-col gap-1.5 rounded-xl border border-slate-100 bg-slate-50/90 px-3.25 py-2.5">
+          {currentStep.tips.map((tip) => (
+            <li
+              key={tip}
+              className="flex items-start gap-2 text-xs leading-relaxed text-slate-700"
+            >
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" />
+              <span>{tip}</span>
+            </li>
+          ))}
+        </ul>
+
+        {/* Footer: Progress Dots + Prev / Next Buttons */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div
+            className="flex items-center gap-1.25"
+            aria-label="튜토리얼 진행 단계"
+          >
+            {TUTORIAL_STEPS.map((step, idx) => (
+              <button
+                key={step.id}
+                type="button"
+                onClick={() => setStepIndex(idx)}
+                aria-label={`${idx + 1}단계: ${step.title}`}
+                className={`h-1.75 rounded-full transition-all ${
+                  idx === stepIndex
+                    ? 'w-5 bg-indigo-600'
+                    : 'w-1.75 bg-slate-200 hover:bg-slate-300'
+                }`}
+              />
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {!isFirstStep ? (
+              <button
+                type="button"
+                onClick={handlePrev}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              >
+                <ArrowLeft className="h-3.25 w-3.25" />
+                <span>이전</span>
+              </button>
+            ) : null}
+
+            <button
+              ref={primaryBtnRef}
+              type="button"
+              data-tour-primary="true"
+              onClick={handleNext}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            >
+              <span>{isLastStep ? '시작하기' : '다음'}</span>
+              {!isLastStep ? <ArrowRight className="h-3.25 w-3.25" /> : null}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

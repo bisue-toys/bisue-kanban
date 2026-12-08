@@ -3,6 +3,7 @@ import { BoardView } from './components/board/BoardView';
 import { CardDetailModal } from './components/card-modal/CardDetailModal';
 import { Sidebar } from './components/layout/Sidebar';
 import { TagManagementView } from './components/tags/TagManagementView';
+import { OnboardingTutorial } from './components/tutorial/OnboardingTutorial';
 import { createId } from './domain/id';
 import { KanbanProvider } from './state/KanbanContext';
 import { useKanban } from './state/useKanban';
@@ -66,6 +67,7 @@ function KanbanWorkspaceShell() {
         )}
       </main>
       <CardDetailModal />
+      <OnboardingTutorial />
     </div>
   );
 }

@@ -399,6 +399,7 @@ export function TagManagementView() {
       <section className="flex flex-1 flex-col gap-4 overflow-y-auto p-6">
         {/* New Tag Creation Form */}
         <form
+          data-tour="tag-create-bar"
           onSubmit={handleCreateSubmit}
           className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"
         >

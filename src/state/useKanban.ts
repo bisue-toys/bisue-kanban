@@ -14,6 +14,7 @@ export interface KanbanContextValue {
   readonly sidebarCollapsed: boolean;
   readonly boardFilter: BoardFilterState;
   readonly tempExemptCardIds: ReadonlySet<string>;
+  readonly isTutorialOpen: boolean;
   readonly dispatch: (action: KanbanAction) => void;
   readonly selectBoard: (boardId: string) => void;
   readonly openTagManagement: () => void;
@@ -21,6 +22,9 @@ export interface KanbanContextValue {
   readonly openCardModal: (cardId: string) => void;
   readonly closeCardModal: () => void;
   readonly toggleSidebarCollapsed: () => void;
+  readonly ensureSidebarExpanded: () => void;
+  readonly startTutorial: () => void;
+  readonly dismissTutorial: () => void;
   readonly updateBoardFilter: (patch: Partial<BoardFilterState>) => void;
   readonly resetBoardFilter: () => void;
   readonly createInlineCardAtTop: (

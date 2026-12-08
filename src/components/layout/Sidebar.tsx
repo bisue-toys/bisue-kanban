@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  HelpCircle,
   Kanban,
   PanelLeftClose,
   PanelLeftOpen,
@@ -39,6 +40,7 @@ export function Sidebar() {
     selectBoard,
     openTagManagement,
     toggleSidebarCollapsed,
+    startTutorial,
     resetBoardFilter,
   } = useKanban();
 
@@ -109,6 +111,15 @@ export function Sidebar() {
         <div className="flex flex-col items-center gap-2">
           <button
             type="button"
+            onClick={startTutorial}
+            title="튜토리얼 다시 보기"
+            aria-label="튜토리얼 다시 보기"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
+          >
+            <HelpCircle className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
             onClick={openTagManagement}
             title="태그 관리"
             aria-label="태그 관리"
@@ -150,7 +161,10 @@ export function Sidebar() {
         </div>
 
         {/* Workspaces & Boards Tree */}
-        <div className="flex-1 overflow-y-auto px-3 py-4">
+        <div
+          data-tour="sidebar-workspaces"
+          className="flex-1 overflow-y-auto px-3 py-4"
+        >
           <div className="mb-2.5 flex items-center justify-between px-1.5">
             <span className="text-[11px] font-bold text-slate-500">
               워크스페이스
@@ -390,8 +404,11 @@ export function Sidebar() {
           </div>
         </div>
 
-        {/* Sticky Footer: Tag Management & JSON Backup/Restore */}
-        <div className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-white p-3">
+        {/* Sticky Footer: Tag Management, Tutorial Replay & JSON Backup/Restore */}
+        <div
+          data-tour="sidebar-footer"
+          className="flex shrink-0 flex-col gap-2 border-t border-slate-200 bg-white p-3"
+        >
           <button
             type="button"
             onClick={openTagManagement}
@@ -407,6 +424,20 @@ export function Sidebar() {
             </span>
             <span className="text-[11px] font-medium text-slate-500">
               전역 · WS · 보드
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={startTutorial}
+            className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-1.75 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-indigo-200 hover:bg-indigo-50/50 hover:text-indigo-700"
+          >
+            <span className="flex items-center gap-2">
+              <HelpCircle className="h-3.5 w-3.5 text-indigo-600" />
+              <span>튜토리얼 다시 보기</span>
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-400">
+              기능 가이드
             </span>
           </button>
 

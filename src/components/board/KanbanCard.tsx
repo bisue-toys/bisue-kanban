@@ -11,6 +11,7 @@ export interface KanbanCardProps {
   readonly compactView: boolean;
   readonly onClick: (cardId: string) => void;
   readonly isOverlay?: boolean;
+  readonly dataTour?: string;
 }
 
 export function KanbanCard({
@@ -19,6 +20,7 @@ export function KanbanCard({
   compactView,
   onClick,
   isOverlay = false,
+  dataTour,
 }: KanbanCardProps) {
   const {
     attributes,
@@ -56,6 +58,7 @@ export function KanbanCard({
     <div
       ref={isOverlay ? undefined : setNodeRef}
       style={style}
+      data-tour={dataTour}
       {...(isOverlay ? {} : attributes)}
       {...(isOverlay ? {} : listeners)}
       onClick={() => {

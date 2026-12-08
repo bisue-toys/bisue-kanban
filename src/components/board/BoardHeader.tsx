@@ -62,7 +62,10 @@ export function BoardHeader({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div
+        data-tour="board-toolbar"
+        className="flex flex-wrap items-center gap-2"
+      >
         {filterSlot}
         <SwitchToggle
           label="간략화 보기"

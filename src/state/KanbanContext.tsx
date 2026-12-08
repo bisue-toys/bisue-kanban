@@ -14,6 +14,10 @@ import {
 import { createId } from '../domain/id';
 import { sortByOrder } from '../domain/orderRules';
 import { createInitialKanbanData } from '../domain/seed';
+import {
+  hasCompletedTutorial,
+  markTutorialCompleted,
+} from '../domain/tutorialSteps';
 import type { BoardFilterState, KanbanData } from '../domain/types';
 import {
   loadKanbanSnapshot,
@@ -92,6 +96,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const [tempExemptIds, setTempExemptIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
 
   const isRemoteReloadRef = useRef(false);
   const tabSyncRef = useRef<ReturnType<typeof createTabSyncController> | null>(
@@ -116,6 +121,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         await saveKanbanSnapshot(seeded);
       }
       setIsHydrated(true);
+      if (!hasCompletedTutorial()) {
+        setIsTutorialOpen(true);
+      }
     }
 
     void hydrate();
@@ -208,6 +216,21 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setSidebarCollapsed((prev) => !prev);
   }, []);
 
+  const ensureSidebarExpanded = useCallback(() => {
+    setSidebarCollapsed(false);
+  }, []);
+
+  const startTutorial = useCallback(() => {
+    setIsTutorialOpen(true);
+  }, []);
+
+  const dismissTutorial = useCallback(() => {
+    markTutorialCompleted();
+    setIsTutorialOpen(false);
+    setActiveCardId(null);
+    setActiveView('board');
+  }, []);
+
   const updateBoardFilter = useCallback((patch: Partial<BoardFilterState>) => {
     setBoardFilter((prev) => ({ ...prev, ...patch }));
     setTempExemptIds(new Set());
@@ -261,6 +284,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       sidebarCollapsed,
       boardFilter,
       tempExemptCardIds: tempExemptIds,
+      isTutorialOpen,
       dispatch,
       selectBoard,
       openTagManagement,
@@ -268,6 +292,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       openCardModal,
       closeCardModal,
       toggleSidebarCollapsed,
+      ensureSidebarExpanded,
+      startTutorial,
+      dismissTutorial,
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,
@@ -282,6 +309,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       sidebarCollapsed,
       boardFilter,
       tempExemptIds,
+      isTutorialOpen,
       dispatch,
       selectBoard,
       openTagManagement,
@@ -289,6 +317,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       openCardModal,
       closeCardModal,
       toggleSidebarCollapsed,
+      ensureSidebarExpanded,
+      startTutorial,
+      dismissTutorial,
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,

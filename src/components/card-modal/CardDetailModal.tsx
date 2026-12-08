@@ -255,7 +255,10 @@ export function CardDetailModal() {
         {/* 2-Column Body: Spacious WYSIWYG Editor Left + Properties & Checklists Right */}
         <div className="grid max-h-[calc(90vh-4.5rem)] min-h-[580px] grid-cols-1 overflow-y-auto lg:grid-cols-[1.45fr_1fr] lg:overflow-hidden">
           {/* Left Main Column: Large WYSIWYG Markdown Editor */}
-          <div className="flex flex-col border-b border-slate-200 bg-white p-5 lg:overflow-hidden lg:border-r lg:border-b-0 lg:px-6">
+          <div
+            data-tour="card-modal-editor"
+            className="flex flex-col border-b border-slate-200 bg-white p-5 lg:overflow-hidden lg:border-r lg:border-b-0 lg:px-6"
+          >
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-600">
                 카드 내용
