@@ -17,6 +17,7 @@ import {
   hasCompletedInitialSetup,
   markInitialSetupCompleted,
   resetInitialSetupCompletion,
+  shouldAutoOpenInitialSetup,
   type InitialSetupPayload,
 } from '../domain/initialSetup';
 import {
@@ -256,10 +257,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       if (!hasCompletedTutorial() && !isDeepLinkedModalOrTags) {
         setIsTutorialOpen(true);
       } else if (
-        !hasCompletedInitialSetup() &&
-        actualData.cards.length === 0 &&
-        actualData.tags.length === 0 &&
-        !isDeepLinkedModalOrTags
+        shouldAutoOpenInitialSetup({
+          initialSetupCompleted: hasCompletedInitialSetup(),
+          cardCount: actualData.cards.length,
+          tagCount: actualData.tags.length,
+        })
       ) {
         setIsInitialSetupOpen(true);
       }
@@ -518,7 +520,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setActiveCardId(null);
     setActiveView('board');
 
-    if (!hasCompletedInitialSetup()) {
+    if (
+      shouldAutoOpenInitialSetup({
+        initialSetupCompleted: hasCompletedInitialSetup(),
+        cardCount: dataRef.current.cards.length,
+        tagCount: dataRef.current.tags.length,
+      })
+    ) {
       setIsInitialSetupOpen(true);
     }
   }, []);

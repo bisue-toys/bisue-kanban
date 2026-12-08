@@ -13,6 +13,8 @@ export interface ModalDialogProps {
   readonly ariaLabelledBy?: string;
   readonly ariaLabel?: string;
   readonly maxWidthClassName?: string;
+  readonly closeOnBackdropClick?: boolean;
+  readonly closeOnEscape?: boolean;
   readonly children: ReactNode;
 }
 
@@ -58,6 +60,8 @@ export function ModalDialog({
   ariaLabelledBy,
   ariaLabel,
   maxWidthClassName = 'max-w-lg',
+  closeOnBackdropClick = true,
+  closeOnEscape = true,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -115,7 +119,7 @@ export function ModalDialog({
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDialogElement>) => {
-    if (supportsNativeClosedBy) return;
+    if (!closeOnBackdropClick || supportsNativeClosedBy) return;
     const dialog = dialogRef.current;
     if (!dialog || event.target !== dialog) {
       pressedOutsideRef.current = false;
@@ -125,7 +129,7 @@ export function ModalDialog({
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDialogElement>) => {
-    if (supportsNativeClosedBy) return;
+    if (!closeOnBackdropClick || supportsNativeClosedBy) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (
@@ -139,13 +143,22 @@ export function ModalDialog({
   };
 
   const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
+    if (!closeOnEscape) {
+      event.preventDefault();
+      return;
+    }
     const dialog = dialogRef.current;
     if (!dialog || supportsTopLayerExit()) return;
     event.preventDefault();
     void animateCloseDialog(dialog);
   };
 
-  const closedByAttr = { closedby: 'any' } as Record<string, string>;
+  const closedByMode = !closeOnEscape
+    ? 'none'
+    : closeOnBackdropClick
+      ? 'any'
+      : 'closerequest';
+  const closedByAttr = { closedby: closedByMode } as Record<string, string>;
 
   return (
     <dialog

@@ -18,7 +18,12 @@ import {
   hasCompletedInitialSetup,
   markInitialSetupCompleted,
   resetInitialSetupCompletion,
+  shouldAutoOpenInitialSetup,
 } from './initialSetup';
+import {
+  hasCompletedTutorial,
+  markTutorialCompleted,
+} from './tutorialSteps';
 import {
   computeTagBadgePalette,
   getAvailableTagsForBoard,
@@ -350,6 +355,18 @@ describe('kanbanReducer & backupSchema', () => {
     expect(hasCompletedInitialSetup(storage)).toBe(true);
     resetInitialSetupCompletion(storage);
     expect(hasCompletedInitialSetup(storage)).toBe(false);
+
+    // Skipping/completing tutorial marks ONLY tutorial completed, keeping initial setup independent
+    markTutorialCompleted(storage);
+    expect(hasCompletedTutorial(storage)).toBe(true);
+    expect(hasCompletedInitialSetup(storage)).toBe(false);
+    expect(
+      shouldAutoOpenInitialSetup({
+        initialSetupCompleted: hasCompletedInitialSetup(storage),
+        cardCount: 0,
+        tagCount: 0,
+      }),
+    ).toBe(true);
   });
 
   it('creates boards with default 3 lines (할일, 진행중, 완료) and cascades tag deletion', () => {

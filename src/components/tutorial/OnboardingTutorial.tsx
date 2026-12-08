@@ -290,10 +290,10 @@ export function OnboardingTutorial() {
           <button
             type="button"
             onClick={dismissTutorial}
-            title="튜토리얼 건너뛰기"
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            title="튜토리얼만 건너뛰고 다음으로 이동"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
           >
-            <span>건너뛰기</span>
+            <span>튜토리얼 건너뛰기</span>
             <X className="h-3.5 w-3.5" />
           </button>
         </div>

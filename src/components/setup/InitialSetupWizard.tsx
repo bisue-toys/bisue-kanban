@@ -441,6 +441,8 @@ export function InitialSetupWizard() {
       onClose={dismissInitialSetup}
       ariaLabelledBy={dialogTitleId}
       maxWidthClassName="max-w-2xl"
+      closeOnBackdropClick={false}
+      closeOnEscape={false}
     >
       {/* Top Header */}
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-4">
@@ -466,10 +468,10 @@ export function InitialSetupWizard() {
         <button
           type="button"
           onClick={dismissInitialSetup}
-          title="초기 설정 건너뛰기"
+          title="초기 데이터 설정 건너뛰기"
           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.75 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50"
         >
-          <span>건너뛰기</span>
+          <span>초기 설정 건너뛰기</span>
           <X className="h-3.5 w-3.5" />
         </button>
       </div>

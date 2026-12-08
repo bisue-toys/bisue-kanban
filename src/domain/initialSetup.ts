@@ -199,3 +199,20 @@ export function resetInitialSetupCompletion(
     // Ignore restricted storage environments
   }
 }
+
+/**
+ * Determines whether the post-tutorial Initial Setup Wizard should open
+ * automatically after the tutorial ends or is skipped.
+ * Tutorial skip/completion and Initial Setup skip/completion are tracked independently.
+ */
+export function shouldAutoOpenInitialSetup(params: {
+  readonly initialSetupCompleted: boolean;
+  readonly cardCount: number;
+  readonly tagCount: number;
+}): boolean {
+  return (
+    !params.initialSetupCompleted &&
+    params.cardCount === 0 &&
+    params.tagCount === 0
+  );
+}
