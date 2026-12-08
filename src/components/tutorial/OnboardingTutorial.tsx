@@ -33,7 +33,7 @@ export function OnboardingTutorial() {
   } = useKanban();
 
   const titleId = useId();
-  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cardBoxRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -114,36 +114,28 @@ export function OnboardingTutorial() {
     closeCardModal,
   ]);
 
-  // Promote tour overlay to top layer via native `popover="manual"` AFTER any modal `<dialog>` opens
+  // Keep tutorial `<dialog>` as the topmost modal dialog in the browser top layer
+  // even after a previewed lower `<dialog>` (such as CardDetailModal) calls `showModal()`.
   useEffect(() => {
-    const el = popoverRef.current as
-      | (HTMLDivElement & {
-          showPopover?: () => void;
-          hidePopover?: () => void;
-        })
-      | null;
-    if (!el || typeof el.showPopover !== 'function') return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
 
     if (!isTutorialOpen) {
-      if (el.matches(':popover-open')) {
-        el.hidePopover?.();
+      if (dialog.open) {
+        dialog.close();
       }
       return;
     }
 
-    const frame = requestAnimationFrame(() => {
-      try {
-        if (el.matches(':popover-open')) {
-          el.hidePopover?.();
-        }
-        el.showPopover?.();
-        primaryBtnRef.current?.focus();
-      } catch {
-        // Ignore if detached
-      }
-    });
+    if (!dialog.open) {
+      dialog.showModal();
+    } else if (activeCardId) {
+      // CardDetailModal just opened via showModal(); re-promote tutorial dialog above it
+      dialog.close();
+      dialog.showModal();
+    }
 
-    return () => cancelAnimationFrame(frame);
+    primaryBtnRef.current?.focus();
   }, [isTutorialOpen, stepIndex, activeCardId, activeView]);
 
   const measureTarget = useCallback(() => {
@@ -240,15 +232,15 @@ export function OnboardingTutorial() {
     currentStep.placement,
   );
 
-  const manualPopoverAttr = { popover: 'manual' } as Record<string, string>;
-
   return (
-    <div
-      ref={popoverRef}
-      {...manualPopoverAttr}
-      role="dialog"
+    <dialog
+      ref={dialogRef}
       aria-labelledby={titleId}
-      className="fixed inset-0 z-[9999] m-0 h-screen w-screen max-w-none border-0 bg-transparent p-0 text-slate-900 outline-none"
+      onCancel={(e) => {
+        e.preventDefault();
+        dismissTutorial();
+      }}
+      className="tutorial-dialog fixed inset-0 z-[9999] m-0 h-screen max-h-none w-screen max-w-none border-0 bg-transparent p-0 text-slate-900 outline-none open:block"
     >
       {/* Dimmed Backdrop / Spotlight Cutout */}
       {targetRect ? (
@@ -375,6 +367,6 @@ export function OnboardingTutorial() {
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
