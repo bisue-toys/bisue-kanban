@@ -25,6 +25,7 @@ export interface KanbanContextValue {
   readonly ensureSidebarExpanded: () => void;
   readonly startTutorial: () => void;
   readonly dismissTutorial: () => void;
+  readonly resetAllSiteData: () => void;
   readonly updateBoardFilter: (patch: Partial<BoardFilterState>) => void;
   readonly resetBoardFilter: () => void;
   readonly createInlineCardAtTop: (

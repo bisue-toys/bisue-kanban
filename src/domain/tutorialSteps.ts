@@ -210,6 +210,19 @@ export function markTutorialCompleted(
   }
 }
 
+export function resetTutorialCompletion(
+  storage: Pick<Storage, 'removeItem'> | undefined = typeof localStorage !==
+  'undefined'
+    ? localStorage
+    : undefined,
+): void {
+  try {
+    storage?.removeItem(TUTORIAL_COMPLETED_STORAGE_KEY);
+  } catch {
+    // Ignore restricted storage environments
+  }
+}
+
 export interface RectBox {
   readonly top: number;
   readonly left: number;

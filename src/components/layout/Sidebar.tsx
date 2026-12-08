@@ -9,6 +9,7 @@ import {
   PanelLeftOpen,
   Pencil,
   Plus,
+  RotateCcw,
   Tag as TagIcon,
   Trash2,
   Upload,
@@ -28,7 +29,8 @@ import { InlineTextInput } from '../ui/InlineTextInput';
 type PendingConfirm =
   | { readonly kind: 'delete-workspace'; readonly workspace: Workspace }
   | { readonly kind: 'delete-board'; readonly board: Board }
-  | { readonly kind: 'import-json'; readonly nextData: KanbanData };
+  | { readonly kind: 'import-json'; readonly nextData: KanbanData }
+  | { readonly kind: 'reset-all-data' };
 
 export function Sidebar() {
   const {
@@ -41,6 +43,7 @@ export function Sidebar() {
     openTagManagement,
     toggleSidebarCollapsed,
     startTutorial,
+    resetAllSiteData,
     resetBoardFilter,
   } = useKanban();
 
@@ -443,7 +446,7 @@ export function Sidebar() {
 
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
             <div className="mb-1.5 text-[11px] font-semibold text-slate-500">
-              브라우저 데이터 백업 · 복원
+              브라우저 데이터 백업 · 복원 · 초기화
             </div>
             <div className="flex gap-1.5">
               <button
@@ -472,6 +475,14 @@ export function Sidebar() {
                 className="hidden"
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setPendingConfirm({ kind: 'reset-all-data' })}
+              className="mt-1.5 flex w-full items-center justify-center gap-1.25 rounded-md border border-red-200/90 bg-white py-1.5 text-[10.5px] font-semibold text-red-600 shadow-2xs transition-colors hover:border-red-300 hover:bg-red-50"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>전체 데이터 초기화</span>
+            </button>
             {importError ? (
               <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-700">
                 {importError}
@@ -540,6 +551,17 @@ export function Sidebar() {
             resetBoardFilter();
           }
           setPendingConfirm(null);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingConfirm?.kind === 'reset-all-data'}
+        title="사이트 전체 데이터 초기화"
+        description="브라우저에 저장된 모든 워크스페이스, 보드, 카드, 태그 및 설정을 삭제하고 사이트에 처음 접속했을 때의 초기 상태로 되돌립니다. 필요한 데이터는 먼저 JSON 내보내기로 백업해 주세요. 초기화하시겠습니까?"
+        confirmLabel="초기화 실행"
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          setPendingConfirm(null);
+          resetAllSiteData();
         }}
       />
     </>

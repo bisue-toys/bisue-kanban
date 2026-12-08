@@ -16,6 +16,7 @@ import { createInitialKanbanData } from '../domain/seed';
 import {
   hasCompletedTutorial,
   markTutorialCompleted,
+  resetTutorialCompletion,
 } from '../domain/tutorialSteps';
 import type { BoardFilterState, KanbanData } from '../domain/types';
 import {
@@ -349,6 +350,28 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setActiveView('board');
   }, []);
 
+  const resetAllSiteData = useCallback(() => {
+    try {
+      localStorage.removeItem(UI_PREFS_STORAGE_KEY);
+    } catch {
+      // Ignore storage restriction
+    }
+    resetTutorialCompletion();
+
+    const freshSeed = createInitialKanbanData();
+    const initialBoardId = freshSeed.boards[0]?.id ?? null;
+
+    nextHistoryModeRef.current = 'replace';
+    rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
+    setSidebarCollapsed(false);
+    setBoardFilter(DEFAULT_BOARD_FILTER);
+    setTempExemptIds(new Set());
+    setActiveCardId(null);
+    setActiveView('board');
+    setPreferredBoardId(initialBoardId);
+    setIsTutorialOpen(true);
+  }, []);
+
   const updateBoardFilter = useCallback((patch: Partial<BoardFilterState>) => {
     setBoardFilter((prev) => ({ ...prev, ...patch }));
     setTempExemptIds(new Set());
@@ -407,6 +430,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       ensureSidebarExpanded,
       startTutorial,
       dismissTutorial,
+      resetAllSiteData,
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,
@@ -432,6 +456,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       ensureSidebarExpanded,
       startTutorial,
       dismissTutorial,
+      resetAllSiteData,
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,

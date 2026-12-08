@@ -3,6 +3,7 @@ import {
   computeCoachmarkPosition,
   hasCompletedTutorial,
   markTutorialCompleted,
+  resetTutorialCompletion,
   TUTORIAL_COMPLETED_STORAGE_KEY,
   TUTORIAL_STEPS,
 } from './tutorialSteps';
@@ -27,12 +28,18 @@ describe('tutorialSteps', () => {
       setItem: (k: string, v: string) => {
         store.set(k, v);
       },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
     };
 
     expect(hasCompletedTutorial(mockStorage)).toBe(false);
     markTutorialCompleted(mockStorage);
     expect(store.get(TUTORIAL_COMPLETED_STORAGE_KEY)).toBe('1');
     expect(hasCompletedTutorial(mockStorage)).toBe(true);
+
+    resetTutorialCompletion(mockStorage);
+    expect(hasCompletedTutorial(mockStorage)).toBe(false);
   });
 
   it('clamps coachmark coordinates safely inside the viewport', () => {
