@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Pencil } from 'lucide-react';
+import { Archive, Pencil } from 'lucide-react';
 import type { Board, Workspace } from '../../domain/types';
 import { InlineTextInput } from '../ui/InlineTextInput';
 import { SwitchToggle } from '../ui/SwitchToggle';
@@ -7,6 +7,8 @@ import { SwitchToggle } from '../ui/SwitchToggle';
 export interface BoardHeaderProps {
   readonly workspace: Workspace | undefined;
   readonly board: Board;
+  readonly archivedCount: number;
+  readonly onOpenArchive: () => void;
   readonly onRenameBoard: (nextName: string) => void;
   readonly onToggleCompactView: (compactView: boolean) => void;
   readonly filterSlot?: ReactNode;
@@ -15,6 +17,8 @@ export interface BoardHeaderProps {
 export function BoardHeader({
   workspace,
   board,
+  archivedCount,
+  onOpenArchive,
   onRenameBoard,
   onToggleCompactView,
   filterSlot,
@@ -71,6 +75,28 @@ export function BoardHeader({
         className="flex flex-wrap items-center gap-2"
       >
         {filterSlot}
+        <button
+          type="button"
+          onClick={onOpenArchive}
+          aria-label={`보관함 열기 (보관된 카드 ${archivedCount}개)`}
+          className={`inline-flex h-8.5 items-center gap-1.5 rounded-lg border px-2.75 text-xs shadow-2xs transition-colors ${
+            archivedCount > 0
+              ? 'border-indigo-200 bg-indigo-50/70 font-semibold text-indigo-800 hover:bg-indigo-100/80'
+              : 'border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Archive className="h-3.5 w-3.5 shrink-0 opacity-80" />
+          <span>보관함</span>
+          <span
+            className={`rounded-full px-1.5 py-0.25 text-[10.5px] font-bold ${
+              archivedCount > 0
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            {archivedCount}
+          </span>
+        </button>
         <SwitchToggle
           label="간략화 보기"
           checked={board.compactView}

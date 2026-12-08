@@ -6,6 +6,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  Archive,
   GripVertical,
   MoreHorizontal,
   Pencil,
@@ -27,6 +28,7 @@ export interface KanbanLineProps {
   readonly onCreateCardAtTop: (lineId: string, title: string) => void;
   readonly onOpenCard: (cardId: string) => void;
   readonly onRenameLine: (lineId: string, title: string) => void;
+  readonly onArchiveLineCards: (lineId: string) => void;
   readonly onDeleteLine: (lineId: string) => void;
   readonly isFirstLine?: boolean;
 }
@@ -41,6 +43,7 @@ export function KanbanLine({
   onCreateCardAtTop,
   onOpenCard,
   onRenameLine,
+  onArchiveLineCards,
   onDeleteLine,
   isFirstLine = false,
 }: KanbanLineProps) {
@@ -158,7 +161,7 @@ export function KanbanLine({
               </button>
 
               {isMenuOpen ? (
-                <div className="kb-popover-right absolute top-8 right-0 z-30 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                <div className="kb-popover-right absolute top-8 right-0 z-30 w-48 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
                   <button
                     type="button"
                     onClick={() => {
@@ -167,9 +170,25 @@ export function KanbanLine({
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    <Pencil className="h-3.25 w-3.25 text-slate-400" />
+                    <Pencil className="h-3.25 w-3.25 shrink-0 text-slate-400" />
                     <span>라인 이름 수정</span>
                   </button>
+                  <button
+                    type="button"
+                    disabled={totalCardCount === 0}
+                    onClick={() => {
+                      setIsMenuOpen(false);
+                      onArchiveLineCards(line.id);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Archive className="h-3.25 w-3.25 shrink-0 text-indigo-500" />
+                    <span>이 라인의 카드 모두 보관 ({totalCardCount})</span>
+                  </button>
+                  <hr
+                    aria-hidden="true"
+                    className="my-1 border-0 border-t border-slate-100"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -178,7 +197,7 @@ export function KanbanLine({
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-50"
                   >
-                    <Trash2 className="h-3.25 w-3.25" />
+                    <Trash2 className="h-3.25 w-3.25 shrink-0" />
                     <span>라인 삭제</span>
                   </button>
                 </div>

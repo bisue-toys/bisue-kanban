@@ -8,8 +8,10 @@ import {
   useState,
 } from 'react';
 import {
+  Archive,
   Check,
   ChevronDown,
+  Copy,
   Plus,
   Trash2,
   X,
@@ -38,8 +40,10 @@ export function CardDetailModal() {
     data,
     activeCardId,
     dispatch,
+    openCardModal,
     closeCardModal,
     openTagManagement,
+    duplicateCard,
   } = useKanban();
 
   const headingId = useId();
@@ -495,11 +499,34 @@ export function CardDetailModal() {
               groups={card.checklistGroups}
             />
 
-            {/* 4. Separated Destructive Action Footer */}
-            <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-200 pt-3">
-              <span className="text-[11px] text-slate-400">
-                삭제 시 복구할 수 없으며 확인 안내창이 표시됩니다.
-              </span>
+            {/* 4. Separated Card Actions & Destructive Footer */}
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const newId = duplicateCard(card.id);
+                    if (newId) {
+                      openCardModal(newId);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.25 rounded-lg border border-slate-200 bg-white px-2.75 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
+                >
+                  <Copy className="h-3.5 w-3.5 text-slate-500" />
+                  <span>카드 복제</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch({ type: 'ARCHIVE_CARD', cardId: card.id });
+                    closeCardModal();
+                  }}
+                  className="inline-flex items-center gap-1.25 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.75 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  <span>보관함으로 이동</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteOpen(true)}

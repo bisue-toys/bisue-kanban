@@ -26,6 +26,7 @@ import { sortByOrder } from '../../domain/orderRules';
 import { isCardArchived, type Board, type Tag } from '../../domain/types';
 import { useKanban } from '../../state/useKanban';
 import { InlineTextInput } from '../ui/InlineTextInput';
+import { ArchiveModal } from './ArchiveModal';
 import { BoardFilterBar } from './BoardFilterBar';
 import { BoardHeader } from './BoardHeader';
 import { KanbanCard } from './KanbanCard';
@@ -61,6 +62,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   } = useKanban();
 
   const [isAddingLine, setIsAddingLine] = useState(false);
+  const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [activeDragCardId, setActiveDragCardId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -93,6 +95,11 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const allBoardCards = useMemo(
     () =>
       data.cards.filter((c) => c.boardId === board.id && !isCardArchived(c)),
+    [data.cards, board.id],
+  );
+
+  const archivedBoardCards = useMemo(
+    () => data.cards.filter((c) => c.boardId === board.id && isCardArchived(c)),
     [data.cards, board.id],
   );
 
@@ -226,6 +233,8 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       <BoardHeader
         workspace={workspace}
         board={board}
+        archivedCount={archivedBoardCards.length}
+        onOpenArchive={() => setIsArchiveOpen(true)}
         filterSlot={filterSlot ?? <BoardFilterBar board={board} />}
         onRenameBoard={(name) =>
           dispatch({ type: 'RENAME_BOARD', boardId: board.id, name })
@@ -288,6 +297,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                     onRenameLine={(lineId, title) =>
                       dispatch({ type: 'RENAME_LINE', lineId, title })
                     }
+                    onArchiveLineCards={(lineId) =>
+                      dispatch({ type: 'ARCHIVE_CARDS_IN_LINE', lineId })
+                    }
                     onDeleteLine={(lineId) =>
                       dispatch({ type: 'DELETE_LINE', lineId })
                     }
@@ -339,6 +351,24 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           </DragOverlay>
         </DndContext>
       )}
+
+      <ArchiveModal
+        open={isArchiveOpen}
+        onClose={() => setIsArchiveOpen(false)}
+        board={board}
+        archivedCards={archivedBoardCards}
+        boardLines={boardLines}
+        tagMap={tagMap}
+        onRestoreCard={(cardId) =>
+          dispatch({ type: 'RESTORE_ARCHIVED_CARD', cardId })
+        }
+        onDeleteCardPermanently={(cardId) =>
+          dispatch({ type: 'DELETE_CARD', cardId })
+        }
+        onClearArchive={() =>
+          dispatch({ type: 'CLEAR_ARCHIVED_CARDS', boardId: board.id })
+        }
+      />
     </div>
   );
 }
