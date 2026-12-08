@@ -26,6 +26,7 @@ import { sortByOrder } from '../../domain/orderRules';
 import type { Board, Tag } from '../../domain/types';
 import { useKanban } from '../../state/useKanban';
 import { InlineTextInput } from '../ui/InlineTextInput';
+import { BoardFilterBar } from './BoardFilterBar';
 import { BoardHeader } from './BoardHeader';
 import { KanbanCard } from './KanbanCard';
 import { KanbanLine } from './KanbanLine';
@@ -224,7 +225,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       <BoardHeader
         workspace={workspace}
         board={board}
-        filterSlot={filterSlot}
+        filterSlot={filterSlot ?? <BoardFilterBar board={board} />}
         onRenameBoard={(name) =>
           dispatch({ type: 'RENAME_BOARD', boardId: board.id, name })
         }
