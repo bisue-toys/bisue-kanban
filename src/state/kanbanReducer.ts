@@ -1,0 +1,684 @@
+import { normalizeTargetSchedule } from '../domain/filterRules';
+import { createId } from '../domain/id';
+import {
+  moveOrReorderCard,
+  reorderBoardLines,
+  sortByOrder,
+} from '../domain/orderRules';
+import { createDefaultLinesForBoard } from '../domain/seed';
+import {
+  hasDuplicateTagNameInOverlappingScope,
+  normalizeHexColor,
+} from '../domain/tagRules';
+import { stripBase64ImagesFromMarkdown } from '../infrastructure/htmlSanitizer';
+import type {
+  Board,
+  Card,
+  KanbanData,
+  Line,
+  Tag,
+  TagScope,
+  TargetSchedule,
+  Workspace,
+} from '../domain/types';
+
+export type KanbanAction =
+  | { readonly type: 'REPLACE_ALL_DATA'; readonly data: KanbanData }
+  | {
+      readonly type: 'ADD_WORKSPACE';
+      readonly id?: string;
+      readonly name: string;
+      readonly initialBoardId?: string;
+    }
+  | {
+      readonly type: 'RENAME_WORKSPACE';
+      readonly workspaceId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'TOGGLE_WORKSPACE_COLLAPSE';
+      readonly workspaceId: string;
+    }
+  | { readonly type: 'DELETE_WORKSPACE'; readonly workspaceId: string }
+  | {
+      readonly type: 'ADD_BOARD';
+      readonly id?: string;
+      readonly workspaceId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'RENAME_BOARD';
+      readonly boardId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: 'SET_BOARD_COMPACT_VIEW';
+      readonly boardId: string;
+      readonly compactView: boolean;
+    }
+  | { readonly type: 'DELETE_BOARD'; readonly boardId: string }
+  | {
+      readonly type: 'ADD_LINE';
+      readonly boardId: string;
+      readonly title: string;
+    }
+  | {
+      readonly type: 'RENAME_LINE';
+      readonly lineId: string;
+      readonly title: string;
+    }
+  | { readonly type: 'DELETE_LINE'; readonly lineId: string }
+  | {
+      readonly type: 'REORDER_LINES';
+      readonly boardId: string;
+      readonly activeLineId: string;
+      readonly overLineId: string;
+    }
+  | {
+      readonly type: 'ADD_CARD_AT_TOP';
+      readonly id?: string;
+      readonly boardId: string;
+      readonly lineId: string;
+      readonly title: string;
+    }
+  | {
+      readonly type: 'UPDATE_CARD';
+      readonly cardId: string;
+      readonly patch: {
+        readonly title?: string;
+        readonly contentMarkdown?: string;
+        readonly lineId?: string;
+        readonly tagIds?: readonly string[];
+        readonly targetSchedule?: TargetSchedule | null;
+      };
+    }
+  | {
+      readonly type: 'MOVE_OR_REORDER_CARD';
+      readonly activeCardId: string;
+      readonly targetLineId: string;
+      readonly overCardId?: string;
+    }
+  | { readonly type: 'DELETE_CARD'; readonly cardId: string }
+  | {
+      readonly type: 'ADD_CHECKLIST_GROUP';
+      readonly cardId: string;
+      readonly title: string;
+    }
+  | {
+      readonly type: 'RENAME_CHECKLIST_GROUP';
+      readonly cardId: string;
+      readonly groupId: string;
+      readonly title: string;
+    }
+  | {
+      readonly type: 'DELETE_CHECKLIST_GROUP';
+      readonly cardId: string;
+      readonly groupId: string;
+    }
+  | {
+      readonly type: 'ADD_CHECKLIST_ITEM';
+      readonly cardId: string;
+      readonly groupId: string;
+      readonly text: string;
+    }
+  | {
+      readonly type: 'UPDATE_CHECKLIST_ITEM';
+      readonly cardId: string;
+      readonly groupId: string;
+      readonly itemId: string;
+      readonly patch: { readonly text?: string; readonly completed?: boolean };
+    }
+  | {
+      readonly type: 'DELETE_CHECKLIST_ITEM';
+      readonly cardId: string;
+      readonly groupId: string;
+      readonly itemId: string;
+    }
+  | {
+      readonly type: 'ADD_TAG';
+      readonly id?: string;
+      readonly name: string;
+      readonly color: string;
+      readonly scope: TagScope;
+    }
+  | {
+      readonly type: 'UPDATE_TAG';
+      readonly tagId: string;
+      readonly name: string;
+      readonly color: string;
+    }
+  | { readonly type: 'DELETE_TAG'; readonly tagId: string };
+
+export function kanbanReducer(
+  state: KanbanData,
+  action: KanbanAction,
+): KanbanData {
+  const nowIso = new Date().toISOString();
+
+  switch (action.type) {
+    case 'REPLACE_ALL_DATA':
+      return action.data;
+
+    case 'ADD_WORKSPACE': {
+      const name = action.name.trim();
+      if (!name) return state;
+
+      const wsId = action.id ?? createId('ws');
+      const boardId = action.initialBoardId ?? createId('bd');
+      const nextOrder = state.workspaces.length;
+
+      const newWorkspace: Workspace = {
+        id: wsId,
+        name,
+        collapsed: false,
+        order: nextOrder,
+        createdAt: nowIso,
+      };
+      const defaultBoard: Board = {
+        id: boardId,
+        workspaceId: wsId,
+        name: '기본 보드',
+        compactView: false,
+        order: 0,
+        createdAt: nowIso,
+      };
+      const defaultLines = createDefaultLinesForBoard(boardId);
+
+      return {
+        ...state,
+        workspaces: [...state.workspaces, newWorkspace],
+        boards: [...state.boards, defaultBoard],
+        lines: [...state.lines, ...defaultLines],
+      };
+    }
+
+    case 'RENAME_WORKSPACE': {
+      const name = action.name.trim();
+      if (!name) return state;
+      return {
+        ...state,
+        workspaces: state.workspaces.map((ws) =>
+          ws.id === action.workspaceId ? { ...ws, name } : ws,
+        ),
+      };
+    }
+
+    case 'TOGGLE_WORKSPACE_COLLAPSE':
+      return {
+        ...state,
+        workspaces: state.workspaces.map((ws) =>
+          ws.id === action.workspaceId
+            ? { ...ws, collapsed: !ws.collapsed }
+            : ws,
+        ),
+      };
+
+    case 'DELETE_WORKSPACE': {
+      const deletedBoardIds = new Set(
+        state.boards
+          .filter((b) => b.workspaceId === action.workspaceId)
+          .map((b) => b.id),
+      );
+      const deletedTagIds = new Set(
+        state.tags
+          .filter(
+            (t) =>
+              (t.scope.type === 'workspace' &&
+                t.scope.workspaceId === action.workspaceId) ||
+              (t.scope.type === 'board' &&
+                t.scope.workspaceId === action.workspaceId),
+          )
+          .map((t) => t.id),
+      );
+
+      return {
+        ...state,
+        workspaces: state.workspaces.filter(
+          (ws) => ws.id !== action.workspaceId,
+        ),
+        boards: state.boards.filter(
+          (b) => b.workspaceId !== action.workspaceId,
+        ),
+        lines: state.lines.filter((l) => !deletedBoardIds.has(l.boardId)),
+        cards: state.cards
+          .filter((c) => !deletedBoardIds.has(c.boardId))
+          .map((c) => ({
+            ...c,
+            tagIds: c.tagIds.filter((tid) => !deletedTagIds.has(tid)),
+          })),
+        tags: state.tags.filter((t) => !deletedTagIds.has(t.id)),
+      };
+    }
+
+    case 'ADD_BOARD': {
+      const name = action.name.trim();
+      if (!name) return state;
+      const wsExists = state.workspaces.some(
+        (ws) => ws.id === action.workspaceId,
+      );
+      if (!wsExists) return state;
+
+      const boardId = action.id ?? createId('bd');
+      const siblingBoards = state.boards.filter(
+        (b) => b.workspaceId === action.workspaceId,
+      );
+      const newBoard: Board = {
+        id: boardId,
+        workspaceId: action.workspaceId,
+        name,
+        compactView: false,
+        order: siblingBoards.length,
+        createdAt: nowIso,
+      };
+      const defaultLines = createDefaultLinesForBoard(boardId);
+
+      return {
+        ...state,
+        workspaces: state.workspaces.map((ws) =>
+          ws.id === action.workspaceId ? { ...ws, collapsed: false } : ws,
+        ),
+        boards: [...state.boards, newBoard],
+        lines: [...state.lines, ...defaultLines],
+      };
+    }
+
+    case 'RENAME_BOARD': {
+      const name = action.name.trim();
+      if (!name) return state;
+      return {
+        ...state,
+        boards: state.boards.map((b) =>
+          b.id === action.boardId ? { ...b, name } : b,
+        ),
+      };
+    }
+
+    case 'SET_BOARD_COMPACT_VIEW':
+      return {
+        ...state,
+        boards: state.boards.map((b) =>
+          b.id === action.boardId
+            ? { ...b, compactView: action.compactView }
+            : b,
+        ),
+      };
+
+    case 'DELETE_BOARD': {
+      const deletedTagIds = new Set(
+        state.tags
+          .filter(
+            (t) =>
+              t.scope.type === 'board' && t.scope.boardId === action.boardId,
+          )
+          .map((t) => t.id),
+      );
+
+      return {
+        ...state,
+        boards: state.boards.filter((b) => b.id !== action.boardId),
+        lines: state.lines.filter((l) => l.boardId !== action.boardId),
+        cards: state.cards
+          .filter((c) => c.boardId !== action.boardId)
+          .map((c) => ({
+            ...c,
+            tagIds: c.tagIds.filter((tid) => !deletedTagIds.has(tid)),
+          })),
+        tags: state.tags.filter((t) => !deletedTagIds.has(t.id)),
+      };
+    }
+
+    case 'ADD_LINE': {
+      const title = action.title.trim();
+      if (!title) return state;
+      const boardLines = state.lines.filter(
+        (l) => l.boardId === action.boardId,
+      );
+      const maxOrder = boardLines.reduce(
+        (max, l) => Math.max(max, l.order),
+        -1,
+      );
+      const newLine: Line = {
+        id: createId('ln'),
+        boardId: action.boardId,
+        title,
+        order: maxOrder + 1,
+      };
+      return {
+        ...state,
+        lines: [...state.lines, newLine],
+      };
+    }
+
+    case 'RENAME_LINE': {
+      const title = action.title.trim();
+      if (!title) return state;
+      return {
+        ...state,
+        lines: state.lines.map((l) =>
+          l.id === action.lineId ? { ...l, title } : l,
+        ),
+      };
+    }
+
+    case 'DELETE_LINE':
+      return {
+        ...state,
+        lines: state.lines.filter((l) => l.id !== action.lineId),
+        cards: state.cards.filter((c) => c.lineId !== action.lineId),
+      };
+
+    case 'REORDER_LINES':
+      return {
+        ...state,
+        lines: reorderBoardLines(
+          state.lines,
+          action.boardId,
+          action.activeLineId,
+          action.overLineId,
+        ),
+      };
+
+    case 'ADD_CARD_AT_TOP': {
+      const title = action.title.trim();
+      if (!title) return state;
+
+      const cardId = action.id ?? createId('cd');
+      const existingLineCards = sortByOrder(
+        state.cards.filter((c) => c.lineId === action.lineId),
+      );
+      const shiftedOrderById = new Map<string, number>();
+      existingLineCards.forEach((card, index) => {
+        shiftedOrderById.set(card.id, index + 1);
+      });
+
+      const newCard: Card = {
+        id: cardId,
+        boardId: action.boardId,
+        lineId: action.lineId,
+        title,
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 0,
+        createdAt: nowIso,
+      };
+
+      const updatedCards = state.cards.map((c) => {
+        const nextOrder = shiftedOrderById.get(c.id);
+        return nextOrder !== undefined ? { ...c, order: nextOrder } : c;
+      });
+
+      return {
+        ...state,
+        cards: [newCard, ...updatedCards],
+      };
+    }
+
+    case 'UPDATE_CARD': {
+      const existing = state.cards.find((c) => c.id === action.cardId);
+      if (!existing) return state;
+
+      let nextCards = [...state.cards];
+
+      if (
+        action.patch.lineId !== undefined &&
+        action.patch.lineId !== existing.lineId
+      ) {
+        const targetLine = state.lines.find(
+          (l) => l.id === action.patch.lineId && l.boardId === existing.boardId,
+        );
+        if (targetLine) {
+          nextCards = moveOrReorderCard(
+            nextCards,
+            existing.id,
+            targetLine.id,
+          );
+        }
+      }
+
+      return {
+        ...state,
+        cards: nextCards.map((card) => {
+          if (card.id !== action.cardId) return card;
+
+          const nextTitle =
+            action.patch.title !== undefined
+              ? action.patch.title.trim() || card.title
+              : card.title;
+          const nextContent =
+            action.patch.contentMarkdown !== undefined
+              ? stripBase64ImagesFromMarkdown(action.patch.contentMarkdown)
+              : card.contentMarkdown;
+          const nextTagIds =
+            action.patch.tagIds !== undefined
+              ? [...new Set(action.patch.tagIds)]
+              : card.tagIds;
+          const nextSchedule =
+            action.patch.targetSchedule !== undefined
+              ? action.patch.targetSchedule
+                ? normalizeTargetSchedule(action.patch.targetSchedule)
+                : null
+              : card.targetSchedule;
+
+          return {
+            ...card,
+            title: nextTitle,
+            contentMarkdown: nextContent,
+            tagIds: nextTagIds,
+            targetSchedule: nextSchedule,
+          };
+        }),
+      };
+    }
+
+    case 'MOVE_OR_REORDER_CARD':
+      return {
+        ...state,
+        cards: moveOrReorderCard(
+          state.cards,
+          action.activeCardId,
+          action.targetLineId,
+          action.overCardId,
+        ),
+      };
+
+    case 'DELETE_CARD':
+      return {
+        ...state,
+        cards: state.cards.filter((c) => c.id !== action.cardId),
+      };
+
+    case 'ADD_CHECKLIST_GROUP': {
+      const title = action.title.trim();
+      if (!title) return state;
+      return {
+        ...state,
+        cards: state.cards.map((card) =>
+          card.id === action.cardId
+            ? {
+                ...card,
+                checklistGroups: [
+                  ...card.checklistGroups,
+                  { id: createId('cg'), title, items: [] },
+                ],
+              }
+            : card,
+        ),
+      };
+    }
+
+    case 'RENAME_CHECKLIST_GROUP': {
+      const title = action.title.trim();
+      if (!title) return state;
+      return {
+        ...state,
+        cards: state.cards.map((card) =>
+          card.id === action.cardId
+            ? {
+                ...card,
+                checklistGroups: card.checklistGroups.map((group) =>
+                  group.id === action.groupId ? { ...group, title } : group,
+                ),
+              }
+            : card,
+        ),
+      };
+    }
+
+    case 'DELETE_CHECKLIST_GROUP':
+      return {
+        ...state,
+        cards: state.cards.map((card) =>
+          card.id === action.cardId
+            ? {
+                ...card,
+                checklistGroups: card.checklistGroups.filter(
+                  (group) => group.id !== action.groupId,
+                ),
+              }
+            : card,
+        ),
+      };
+
+    case 'ADD_CHECKLIST_ITEM': {
+      const text = action.text.trim();
+      if (!text) return state;
+      return {
+        ...state,
+        cards: state.cards.map((card) =>
+          card.id === action.cardId
+            ? {
+                ...card,
+                checklistGroups: card.checklistGroups.map((group) =>
+                  group.id === action.groupId
+                    ? {
+                        ...group,
+                        items: [
+                          ...group.items,
+                          { id: createId('ci'), text, completed: false },
+                        ],
+                      }
+                    : group,
+                ),
+              }
+            : card,
+        ),
+      };
+    }
+
+    case 'UPDATE_CHECKLIST_ITEM':
+      return {
+        ...state,
+        cards: state.cards.map((card) => {
+          if (card.id !== action.cardId) return card;
+          return {
+            ...card,
+            checklistGroups: card.checklistGroups.map((group) => {
+              if (group.id !== action.groupId) return group;
+              return {
+                ...group,
+                items: group.items.map((item) => {
+                  if (item.id !== action.itemId) return item;
+                  const nextText =
+                    action.patch.text !== undefined
+                      ? action.patch.text.trim() || item.text
+                      : item.text;
+                  const nextCompleted =
+                    action.patch.completed !== undefined
+                      ? action.patch.completed
+                      : item.completed;
+                  return { ...item, text: nextText, completed: nextCompleted };
+                }),
+              };
+            }),
+          };
+        }),
+      };
+
+    case 'DELETE_CHECKLIST_ITEM':
+      return {
+        ...state,
+        cards: state.cards.map((card) =>
+          card.id === action.cardId
+            ? {
+                ...card,
+                checklistGroups: card.checklistGroups.map((group) =>
+                  group.id === action.groupId
+                    ? {
+                        ...group,
+                        items: group.items.filter(
+                          (item) => item.id !== action.itemId,
+                        ),
+                      }
+                    : group,
+                ),
+              }
+            : card,
+        ),
+      };
+
+    case 'ADD_TAG': {
+      const name = action.name.trim();
+      const color = normalizeHexColor(action.color);
+      if (!name || !color) return state;
+      if (
+        hasDuplicateTagNameInOverlappingScope(state.tags, name, action.scope)
+      ) {
+        return state;
+      }
+
+      const newTag: Tag = {
+        id: action.id ?? createId('tg'),
+        name,
+        color,
+        scope: action.scope,
+        createdAt: nowIso,
+      };
+      return {
+        ...state,
+        tags: [...state.tags, newTag],
+      };
+    }
+
+    case 'UPDATE_TAG': {
+      const existing = state.tags.find((t) => t.id === action.tagId);
+      if (!existing) return state;
+
+      const name = action.name.trim();
+      const color = normalizeHexColor(action.color);
+      if (!name || !color) return state;
+      if (
+        hasDuplicateTagNameInOverlappingScope(
+          state.tags,
+          name,
+          existing.scope,
+          existing.id,
+        )
+      ) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tags: state.tags.map((t) =>
+          t.id === action.tagId ? { ...t, name, color } : t,
+        ),
+      };
+    }
+
+    case 'DELETE_TAG':
+      return {
+        ...state,
+        tags: state.tags.filter((t) => t.id !== action.tagId),
+        cards: state.cards.map((card) =>
+          card.tagIds.includes(action.tagId)
+            ? {
+                ...card,
+                tagIds: card.tagIds.filter((tid) => tid !== action.tagId),
+              }
+            : card,
+        ),
+      };
+  }
+}

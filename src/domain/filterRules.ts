@@ -1,0 +1,203 @@
+import type { BoardFilterState, Card, TargetSchedule } from './types';
+
+export const DEFAULT_BOARD_FILTER: BoardFilterState = {
+  searchQuery: '',
+  scheduleMode: 'all',
+  customRangeStart: '',
+  customRangeEnd: '',
+  selectedTagIds: [],
+  tagMatchMode: 'OR',
+};
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE_REGEX.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+}
+
+export function getTodayLocalIso(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function normalizeTargetSchedule(
+  schedule: TargetSchedule,
+): TargetSchedule {
+  if (schedule.mode === 'single') {
+    return schedule;
+  }
+  if (schedule.startDate <= schedule.endDate) {
+    return schedule;
+  }
+  return {
+    mode: 'range',
+    startDate: schedule.endDate,
+    endDate: schedule.startDate,
+  };
+}
+
+function formatDotDate(isoDate: string): string {
+  return isoDate.replaceAll('-', '.');
+}
+
+export function formatScheduleDisplay(schedule: TargetSchedule): string {
+  const normalized = normalizeTargetSchedule(schedule);
+  if (normalized.mode === 'single') {
+    return formatDotDate(normalized.date);
+  }
+  return `${formatDotDate(normalized.startDate)} ~ ${formatDotDate(normalized.endDate)}`;
+}
+
+function getScheduleBounds(schedule: TargetSchedule): {
+  readonly start: string;
+  readonly end: string;
+} {
+  const normalized = normalizeTargetSchedule(schedule);
+  if (normalized.mode === 'single') {
+    return { start: normalized.date, end: normalized.date };
+  }
+  return { start: normalized.startDate, end: normalized.endDate };
+}
+
+export function getWeekBoundsMondayToSunday(todayIso: string): {
+  readonly weekStart: string;
+  readonly weekEnd: string;
+} {
+  const [yStr, mStr, dStr] = todayIso.split('-');
+  const year = Number(yStr);
+  const month = Number(mStr);
+  const day = Number(dStr);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const dayOfWeek = date.getUTCDay(); // 0 (Sun) .. 6 (Sat)
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+
+  const monday = new Date(date);
+  monday.setUTCDate(date.getUTCDate() + diffToMonday);
+
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+
+  return {
+    weekStart: monday.toISOString().slice(0, 10),
+    weekEnd: sunday.toISOString().slice(0, 10),
+  };
+}
+
+export function stripMarkdownToPlainText(markdown: string): string {
+  if (!markdown) return '';
+  return markdown
+    .replace(/```[\s\S]*?```/g, (block) =>
+      block.replace(/```\w*\n?/g, '').replace(/```/g, ''),
+    )
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*\d+\.\s+/gm, '')
+    .replace(/^\|?[\s:-]+\|[\s|:-]*$/gm, ' ')
+    .replace(/\|/g, ' ')
+    .replace(/(\*\*|__|~~|\*|_)/g, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchesSearchQuery(card: Card, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLocaleLowerCase();
+  if (!query) return true;
+
+  if (card.title.toLocaleLowerCase().includes(query)) {
+    return true;
+  }
+  const plainBody = stripMarkdownToPlainText(card.contentMarkdown).toLocaleLowerCase();
+  return plainBody.includes(query);
+}
+
+export function matchesScheduleFilter(
+  schedule: TargetSchedule | null,
+  filter: BoardFilterState,
+  todayIso: string,
+): boolean {
+  switch (filter.scheduleMode) {
+    case 'all':
+      return true;
+    case 'unscheduled':
+      return schedule === null;
+    case 'overdue': {
+      if (!schedule) return false;
+      const { end } = getScheduleBounds(schedule);
+      return end < todayIso;
+    }
+    case 'today': {
+      if (!schedule) return false;
+      const { start, end } = getScheduleBounds(schedule);
+      return start <= todayIso && todayIso <= end;
+    }
+    case 'this_week': {
+      if (!schedule) return false;
+      const { start, end } = getScheduleBounds(schedule);
+      const { weekStart, weekEnd } = getWeekBoundsMondayToSunday(todayIso);
+      return start <= weekEnd && end >= weekStart;
+    }
+    case 'custom_range': {
+      if (!schedule) return false;
+      const { start, end } = getScheduleBounds(schedule);
+      let rangeStart = filter.customRangeStart || '0000-01-01';
+      let rangeEnd = filter.customRangeEnd || '9999-12-31';
+      if (rangeStart > rangeEnd) {
+        [rangeStart, rangeEnd] = [rangeEnd, rangeStart];
+      }
+      return start <= rangeEnd && end >= rangeStart;
+    }
+  }
+}
+
+export function matchesTagFilter(
+  cardTagIds: readonly string[],
+  selectedTagIds: readonly string[],
+  matchMode: 'OR' | 'AND',
+): boolean {
+  if (selectedTagIds.length === 0) return true;
+  const cardTagSet = new Set(cardTagIds);
+
+  if (matchMode === 'AND') {
+    return selectedTagIds.every((id) => cardTagSet.has(id));
+  }
+  return selectedTagIds.some((id) => cardTagSet.has(id));
+}
+
+export function isBoardFilterActive(filter: BoardFilterState): boolean {
+  return (
+    filter.searchQuery.trim().length > 0 ||
+    filter.scheduleMode !== 'all' ||
+    filter.selectedTagIds.length > 0
+  );
+}
+
+export function filterCardsForBoard(
+  cards: readonly Card[],
+  filter: BoardFilterState,
+  todayIso: string,
+  tempExemptCardIds: ReadonlySet<string> = new Set(),
+): Card[] {
+  if (!isBoardFilterActive(filter)) {
+    return [...cards];
+  }
+
+  return cards.filter((card) => {
+    if (tempExemptCardIds.has(card.id)) {
+      return true;
+    }
+    return (
+      matchesSearchQuery(card, filter.searchQuery) &&
+      matchesScheduleFilter(card.targetSchedule, filter, todayIso) &&
+      matchesTagFilter(card.tagIds, filter.selectedTagIds, filter.tagMatchMode)
+    );
+  });
+}
