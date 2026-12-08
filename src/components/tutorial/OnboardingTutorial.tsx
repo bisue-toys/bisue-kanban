@@ -286,7 +286,7 @@ export function OnboardingTutorial() {
           left: `${coachmarkPos.left}px`,
           width: `min(${CARD_WIDTH}px, calc(100vw - 2rem))`,
         }}
-        className="fixed flex flex-col gap-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl transition-[top,left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        className="fixed flex max-h-[60svh] flex-col gap-3 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl transition-[top,left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:max-h-none sm:gap-3.5 sm:overflow-visible sm:p-5"
       >
         {/* Top Row: Step Badge + Counter + Skip/Close */}
         <div className="flex items-center justify-between gap-2">
@@ -295,7 +295,7 @@ export function OnboardingTutorial() {
               <Sparkles className="h-3 w-3" />
               <span>{currentStep.badge}</span>
             </span>
-            <span className="text-[11px] font-semibold text-slate-400">
+            <span className="text-[11px] font-semibold text-slate-500">
               {stepIndex + 1} / {TUTORIAL_STEPS.length}
             </span>
           </div>
@@ -342,7 +342,7 @@ export function OnboardingTutorial() {
         {/* Footer: Progress Dots + Prev / Next Buttons */}
         <div className="flex items-center justify-between gap-3 pt-1">
           <div
-            className="flex items-center gap-1.25"
+            className="flex items-center gap-0.5"
             aria-label="튜토리얼 진행 단계"
           >
             {TUTORIAL_STEPS.map((step, idx) => (
@@ -351,12 +351,18 @@ export function OnboardingTutorial() {
                 type="button"
                 onClick={() => setStepIndex(idx)}
                 aria-label={`${idx + 1}단계: ${step.title}`}
-                className={`h-1.75 rounded-full transition-all ${
-                  idx === stepIndex
-                    ? 'w-5 bg-indigo-600'
-                    : 'w-1.75 bg-slate-200 hover:bg-slate-300'
-                }`}
-              />
+                aria-current={idx === stepIndex ? 'step' : undefined}
+                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.75 rounded-full transition-all ${
+                    idx === stepIndex
+                      ? 'w-5 bg-indigo-600'
+                      : 'w-1.75 bg-slate-300 hover:bg-slate-400'
+                  }`}
+                />
+              </button>
             ))}
           </div>
 

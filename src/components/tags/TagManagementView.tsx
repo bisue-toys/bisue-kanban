@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Check,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Tag as TagIcon,
@@ -28,7 +29,14 @@ interface EditingTagDraft {
 }
 
 export function TagManagementView() {
-  const { data, activeBoard, dispatch, returnToBoardView } = useKanban();
+  const {
+    data,
+    activeBoard,
+    sidebarCollapsed,
+    dispatch,
+    returnToBoardView,
+    toggleSidebarCollapsed,
+  } = useKanban();
 
   const orderedWorkspaces = useMemo(
     () => sortByOrder(data.workspaces),
@@ -50,6 +58,9 @@ export function TagManagementView() {
   const [selectedWsId, setSelectedWsId] = useState<string>(initialWsId);
   const [selectedBoardId, setSelectedBoardId] =
     useState<string>(initialBoardId);
+  const [inspectWsId, setInspectWsId] = useState<string>(initialWsId);
+  const [inspectBoardId, setInspectBoardId] =
+    useState<string>(initialBoardId);
 
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState<string>(
@@ -62,13 +73,27 @@ export function TagManagementView() {
   );
   const [deletingTag, setDeletingTag] = useState<Tag | null>(null);
 
-  const resolvedWsId = orderedWorkspaces.some((ws) => ws.id === selectedWsId)
+  const resolvedCreateWsId = orderedWorkspaces.some(
+    (ws) => ws.id === selectedWsId,
+  )
     ? selectedWsId
     : orderedWorkspaces[0]?.id ?? '';
 
-  const resolvedBoard =
+  const resolvedCreateBoard =
     orderedBoards.find((b) => b.id === selectedBoardId) ??
-    orderedBoards.find((b) => b.workspaceId === resolvedWsId) ??
+    orderedBoards.find((b) => b.workspaceId === resolvedCreateWsId) ??
+    orderedBoards[0] ??
+    null;
+
+  const resolvedInspectWsId = orderedWorkspaces.some(
+    (ws) => ws.id === inspectWsId,
+  )
+    ? inspectWsId
+    : orderedWorkspaces[0]?.id ?? '';
+
+  const resolvedInspectBoard =
+    orderedBoards.find((b) => b.id === inspectBoardId) ??
+    orderedBoards.find((b) => b.workspaceId === resolvedInspectWsId) ??
     orderedBoards[0] ??
     null;
 
@@ -77,14 +102,14 @@ export function TagManagementView() {
       return { type: 'global' };
     }
     if (scopeMode === 'workspace') {
-      if (!resolvedWsId) return null;
-      return { type: 'workspace', workspaceId: resolvedWsId };
+      if (!resolvedCreateWsId) return null;
+      return { type: 'workspace', workspaceId: resolvedCreateWsId };
     }
-    if (!resolvedBoard) return null;
+    if (!resolvedCreateBoard) return null;
     return {
       type: 'board',
-      workspaceId: resolvedBoard.workspaceId,
-      boardId: resolvedBoard.id,
+      workspaceId: resolvedCreateBoard.workspaceId,
+      boardId: resolvedCreateBoard.id,
     };
   };
 
@@ -98,9 +123,11 @@ export function TagManagementView() {
       const wsId = encodedValue.slice(3);
       setScopeMode('workspace');
       setSelectedWsId(wsId);
+      setInspectWsId(wsId);
       const firstBoardInWs = orderedBoards.find((b) => b.workspaceId === wsId);
       if (firstBoardInWs) {
         setSelectedBoardId(firstBoardInWs.id);
+        setInspectBoardId(firstBoardInWs.id);
       }
       return;
     }
@@ -111,16 +138,22 @@ export function TagManagementView() {
         setScopeMode('board');
         setSelectedBoardId(targetBoard.id);
         setSelectedWsId(targetBoard.workspaceId);
+        setInspectBoardId(targetBoard.id);
+        setInspectWsId(targetBoard.workspaceId);
       }
     }
   };
 
   const currentScopeEncoded = useMemo(() => {
     if (scopeMode === 'global') return 'global';
-    if (scopeMode === 'workspace' && resolvedWsId) return `ws:${resolvedWsId}`;
-    if (scopeMode === 'board' && resolvedBoard) return `bd:${resolvedBoard.id}`;
+    if (scopeMode === 'workspace' && resolvedCreateWsId) {
+      return `ws:${resolvedCreateWsId}`;
+    }
+    if (scopeMode === 'board' && resolvedCreateBoard) {
+      return `bd:${resolvedCreateBoard.id}`;
+    }
     return 'global';
-  }, [scopeMode, resolvedWsId, resolvedBoard]);
+  }, [scopeMode, resolvedCreateWsId, resolvedCreateBoard]);
 
   const handleCreateSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -214,21 +247,21 @@ export function TagManagementView() {
       data.tags.filter(
         (t) =>
           t.scope.type === 'workspace' &&
-          t.scope.workspaceId === resolvedWsId,
+          t.scope.workspaceId === resolvedInspectWsId,
       ),
-    [data.tags, resolvedWsId],
+    [data.tags, resolvedInspectWsId],
   );
 
   const boardTags = useMemo(
     () =>
-      resolvedBoard
+      resolvedInspectBoard
         ? data.tags.filter(
             (t) =>
               t.scope.type === 'board' &&
-              t.scope.boardId === resolvedBoard.id,
+              t.scope.boardId === resolvedInspectBoard.id,
           )
         : [],
-    [data.tags, resolvedBoard],
+    [data.tags, resolvedInspectBoard],
   );
 
   const deletingTagUsageCount = useMemo(() => {
@@ -323,7 +356,7 @@ export function TagManagementView() {
                   }
                   style={{ backgroundColor: hex }}
                   aria-label={`색상 ${hex}`}
-                  className={`h-4.5 w-4.5 rounded-full ${
+                  className={`h-6 w-6 rounded-full ${
                     normalizeHexColor(editingDraft.color) === hex
                       ? 'ring-2 ring-indigo-600 ring-offset-1'
                       : ''
@@ -397,17 +430,27 @@ export function TagManagementView() {
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Top Header */}
-      <header className="flex min-h-14.5 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-2.5">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 md:min-h-14.5 md:gap-3 md:px-6 md:py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            data-mobile-menu-trigger="true"
+            onClick={toggleSidebarCollapsed}
+            aria-label="사이드바 메뉴 열기"
+            aria-expanded={!sidebarCollapsed}
+            className="inline-flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 md:hidden"
+          >
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+          </button>
           <h1
             data-view-heading="true"
             tabIndex={-1}
             className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 outline-none"
           >
-            <TagIcon className="h-4 w-4 text-indigo-600" />
+            <TagIcon className="h-4 w-4 text-indigo-600" aria-hidden="true" />
             <span>태그 관리</span>
           </h1>
-          <span className="text-xs text-slate-500">
+          <span className="hidden text-xs text-slate-500 sm:inline">
             태그의 적용 범위(전역 · 워크스페이스 · 보드)와 색상을 통합 관리합니다.
           </span>
         </div>
@@ -424,7 +467,7 @@ export function TagManagementView() {
         ) : null}
       </header>
 
-      <section className="kb-surface-enter flex flex-1 flex-col gap-4 overflow-y-auto p-6">
+      <section className="kb-surface-enter flex flex-1 flex-col gap-4 overflow-y-auto p-3 md:p-6">
         {/* New Tag Creation Form */}
         <form
           data-tour="tag-create-bar"
@@ -599,7 +642,7 @@ export function TagManagementView() {
             </div>
             <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-4">
               {globalTags.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
+                <p className="py-6 text-center text-xs text-slate-500">
                   등록된 전역 태그가 없습니다.
                 </p>
               ) : (
@@ -630,18 +673,15 @@ export function TagManagementView() {
               </p>
               <select
                 aria-label="조회할 워크스페이스 선택"
-                value={resolvedWsId}
+                value={resolvedInspectWsId}
                 onChange={(e) => {
                   const wsId = e.target.value;
-                  setSelectedWsId(wsId);
-                  if (scopeMode === 'workspace') {
-                    setCreateError(null);
-                  }
+                  setInspectWsId(wsId);
                   const firstBd = orderedBoards.find(
                     (b) => b.workspaceId === wsId,
                   );
                   if (firstBd) {
-                    setSelectedBoardId(firstBd.id);
+                    setInspectBoardId(firstBd.id);
                   }
                 }}
                 disabled={orderedWorkspaces.length === 0}
@@ -660,7 +700,7 @@ export function TagManagementView() {
             </div>
             <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-4">
               {workspaceTags.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
+                <p className="py-6 text-center text-xs text-slate-500">
                   이 워크스페이스에 등록된 태그가 없습니다.
                 </p>
               ) : (
@@ -689,13 +729,12 @@ export function TagManagementView() {
               </p>
               <select
                 aria-label="조회할 보드 선택"
-                value={resolvedBoard?.id ?? ''}
+                value={resolvedInspectBoard?.id ?? ''}
                 onChange={(e) => {
                   const bdId = e.target.value;
                   const target = orderedBoards.find((b) => b.id === bdId);
                   if (target) {
-                    setSelectedBoardId(target.id);
-                    setSelectedWsId(target.workspaceId);
+                    setInspectBoardId(target.id);
                   }
                 }}
                 disabled={orderedBoards.length === 0}
@@ -719,7 +758,7 @@ export function TagManagementView() {
             </div>
             <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-4">
               {boardTags.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
+                <p className="py-6 text-center text-xs text-slate-500">
                   이 보드에 등록된 전용 태그가 없습니다.
                 </p>
               ) : (

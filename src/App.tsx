@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Plus } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Download, PanelLeftOpen, Plus } from 'lucide-react';
 import { BoardView } from './components/board/BoardView';
 import { CardDetailModal } from './components/card-modal/CardDetailModal';
 import { Sidebar } from './components/layout/Sidebar';
@@ -8,6 +8,7 @@ import { TagManagementView } from './components/tags/TagManagementView';
 import { OnboardingTutorial } from './components/tutorial/OnboardingTutorial';
 import { InlineTextInput } from './components/ui/InlineTextInput';
 import { createId } from './domain/id';
+import { sortByOrder } from './domain/orderRules';
 import { KanbanProvider } from './state/KanbanContext';
 import { useKanban } from './state/useKanban';
 
@@ -23,10 +24,12 @@ function KanbanWorkspaceShell() {
     storageErrorMessage,
     dispatch,
     selectBoard,
+    toggleSidebarCollapsed,
     exportBackupJson,
   } = useKanban();
 
   const [isAddingFirstWorkspace, setIsAddingFirstWorkspace] = useState(false);
+  const [isAddingFirstBoard, setIsAddingFirstBoard] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -47,6 +50,12 @@ function KanbanWorkspaceShell() {
     return () => mql.removeEventListener('change', handleMediaChange);
   }, []);
 
+  const orderedWorkspaces = useMemo(
+    () => sortByOrder(data.workspaces),
+    [data.workspaces],
+  );
+  const firstWorkspace = orderedWorkspaces[0];
+
   if (!isHydrated) {
     return (
       <div className="flex h-full items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
@@ -55,7 +64,6 @@ function KanbanWorkspaceShell() {
     );
   }
 
-  const firstWorkspace = data.workspaces[0];
   const isMobileDrawerOpen =
     isNarrowViewport && !sidebarCollapsed && !isTutorialOpen;
 
@@ -95,57 +103,90 @@ function KanbanWorkspaceShell() {
         ) : activeBoard ? (
           <BoardView board={activeBoard} />
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-            <p className="text-sm font-medium text-slate-500">
-              {firstWorkspace
-                ? '선택된 보드가 없습니다. 새 보드를 추가해 시작하세요.'
-                : '등록된 워크스페이스가 없습니다. 새 워크스페이스를 추가해 시작하세요.'}
-            </p>
-            {firstWorkspace ? (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-200 bg-white px-3 md:hidden">
               <button
                 type="button"
-                onClick={() => {
-                  const id = createId('bd');
-                  dispatch({
-                    type: 'ADD_BOARD',
-                    id,
-                    workspaceId: firstWorkspace.id,
-                    name: '새 칸반 보드',
-                  });
-                  selectBoard(id);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+                data-mobile-menu-trigger="true"
+                onClick={toggleSidebarCollapsed}
+                aria-label="사이드바 메뉴 열기"
+                aria-expanded={!sidebarCollapsed}
+                className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>새 보드 추가</span>
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
               </button>
-            ) : isAddingFirstWorkspace ? (
-              <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
-                <InlineTextInput
-                  placeholder="새 워크스페이스 이름..."
-                  onSave={(name) => {
-                    const newBoardId = createId('bd');
-                    dispatch({
-                      type: 'ADD_WORKSPACE',
-                      name,
-                      initialBoardId: newBoardId,
-                    });
-                    selectBoard(newBoardId);
-                    setIsAddingFirstWorkspace(false);
-                  }}
-                  onCancel={() => setIsAddingFirstWorkspace(false)}
-                />
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsAddingFirstWorkspace(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+              <span className="text-sm font-bold text-slate-900">
+                Kanban Workspace
+              </span>
+            </header>
+
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+              <h1
+                data-view-heading="true"
+                tabIndex={-1}
+                className="text-sm font-medium text-slate-600 outline-none"
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>새 워크스페이스 추가</span>
-              </button>
-            )}
+                {firstWorkspace
+                  ? '선택된 보드가 없습니다. 새 보드를 추가해 시작하세요.'
+                  : '등록된 워크스페이스가 없습니다. 새 워크스페이스를 추가해 시작하세요.'}
+              </h1>
+              {firstWorkspace ? (
+                isAddingFirstBoard ? (
+                  <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
+                    <InlineTextInput
+                      placeholder="새 보드 이름..."
+                      onSave={(name) => {
+                        const id = createId('bd');
+                        dispatch({
+                          type: 'ADD_BOARD',
+                          id,
+                          workspaceId: firstWorkspace.id,
+                          name,
+                        });
+                        selectBoard(id);
+                        setIsAddingFirstBoard(false);
+                      }}
+                      onCancel={() => setIsAddingFirstBoard(false)}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingFirstBoard(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>새 보드 추가</span>
+                  </button>
+                )
+              ) : isAddingFirstWorkspace ? (
+                <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
+                  <InlineTextInput
+                    placeholder="새 워크스페이스 이름..."
+                    onSave={(name) => {
+                      const newBoardId = createId('bd');
+                      dispatch({
+                        type: 'ADD_WORKSPACE',
+                        name,
+                        initialBoardId: newBoardId,
+                      });
+                      selectBoard(newBoardId);
+                      setIsAddingFirstWorkspace(false);
+                    }}
+                    onCancel={() => setIsAddingFirstWorkspace(false)}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsAddingFirstWorkspace(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>새 워크스페이스 추가</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
       </main>

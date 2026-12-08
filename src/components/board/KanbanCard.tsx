@@ -1,9 +1,12 @@
 import {
+  Fragment,
+  useEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { AlertCircle, Calendar, CheckSquare } from 'lucide-react';
@@ -37,10 +40,15 @@ export interface KanbanCardProps {
   readonly compactView: boolean;
   readonly onClick: (cardId: string) => void;
   readonly todayIso?: string;
-  readonly isCompletedLine?: boolean;
   readonly actions?: KanbanCardActions;
   readonly isOverlay?: boolean;
   readonly dataTour?: string;
+}
+
+interface FloatingBadgeTooltip {
+  readonly text: string;
+  readonly left: number;
+  readonly top: number;
 }
 
 export function KanbanCard({
@@ -49,12 +57,13 @@ export function KanbanCard({
   compactView,
   onClick,
   todayIso,
-  isCompletedLine = false,
   actions,
   isOverlay = false,
   dataTour,
 }: KanbanCardProps) {
   const [isRenamingInline, setIsRenamingInline] = useState(false);
+  const [badgeTooltip, setBadgeTooltip] =
+    useState<FloatingBadgeTooltip | null>(null);
   const contextMenuRef = useRef<CardContextMenuHandle | null>(null);
   const lastRightPointerUpAtRef = useRef(0);
 
@@ -75,6 +84,12 @@ export function KanbanCard({
     disabled: isOverlay || isRenamingInline,
   });
 
+  useEffect(() => {
+    if (isDragging && badgeTooltip) {
+      setBadgeTooltip(null);
+    }
+  }, [isDragging, badgeTooltip]);
+
   const style = isOverlay
     ? undefined
     : {
@@ -94,16 +109,30 @@ export function KanbanCard({
     ? getScheduleBounds(card.targetSchedule).end
     : null;
   const isScheduleOverdue =
-    Boolean(todayIso) &&
-    !isCompletedLine &&
-    scheduleEndIso !== null &&
-    scheduleEndIso < todayIso!;
+    Boolean(todayIso) && scheduleEndIso !== null && scheduleEndIso < todayIso!;
   const isScheduleDueToday =
     Boolean(todayIso) &&
-    !isCompletedLine &&
     !isScheduleOverdue &&
     scheduleEndIso !== null &&
     scheduleEndIso === todayIso!;
+
+  const showFloatingChecklistTooltip = (
+    el: HTMLElement,
+    label: string,
+  ): void => {
+    if (typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const estimatedWidth = Math.min(240, label.length * 8 + 24);
+    const clampedLeft = Math.max(
+      8,
+      Math.min(
+        window.innerWidth - estimatedWidth - 8,
+        Math.round(rect.left),
+      ),
+    );
+    const top = Math.max(8, Math.round(rect.top - 30));
+    setBadgeTooltip({ text: label, left: clampedLeft, top });
+  };
 
   const handleCardPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isOverlay || isRenamingInline || !actions) return;
@@ -120,18 +149,20 @@ export function KanbanCard({
     e.preventDefault();
     e.stopPropagation();
 
-    // If already opened by the preceding pointerup event, do not re-trigger
     if (performance.now() - lastRightPointerUpAtRef.current < 180) {
       return;
     }
 
-    // Keyboard ContextMenu / Shift+F10 (clientX === 0 && clientY === 0) or synthetic contextmenu
     if (e.clientX === 0 && e.clientY === 0) {
       contextMenuRef.current?.openAtTrigger(true);
     } else {
       contextMenuRef.current?.openAtPoint(e.clientX, e.clientY, true);
     }
   };
+
+  const formattedSchedule = card.targetSchedule
+    ? formatScheduleDisplay(card.targetSchedule)
+    : null;
 
   return (
     <div
@@ -168,11 +199,14 @@ export function KanbanCard({
         </div>
       ) : (
         <>
-          {/* Primary Draggable & Clickable Card Body (sibling to CardContextMenu -> no nested interactive controls) */}
+          {/* Primary Draggable & Clickable Card Body — accessible name derives from full card content (tags + title + checklist + schedule) */}
           <div
             {...(isOverlay ? {} : attributes)}
             {...(isOverlay ? {} : listeners)}
-            aria-label={`${card.title} 카드 상세 열기 (Enter: 열기, Space: 이동)`}
+            data-card-body="true"
+            {...({
+              'aria-description': 'Enter 키로 카드 상세 열기, Space 키로 위치 이동',
+            } as Record<string, string>)}
             onKeyDown={(e) => {
               if (!isOverlay && !isDragging && e.key === 'Enter') {
                 e.preventDefault();
@@ -188,14 +222,22 @@ export function KanbanCard({
                 onClick(card.id);
               }
             }}
-            className={`flex flex-col rounded-xl outline-offset-[-2px] ${
+            className={`group/cardbody flex flex-col rounded-xl outline-offset-[-2px] ${
               compactView ? 'gap-1.5 px-3 py-2.5' : 'gap-2 px-3.25 py-3'
             } ${actions && !isOverlay ? 'pr-9' : ''}`}
           >
             {resolvedTags.length > 0 ? (
               <div className="flex flex-wrap gap-1.25">
-                {resolvedTags.map((tag) => (
-                  <TagBadge key={tag.id} tag={tag} />
+                <span className="sr-only">태그: </span>
+                {resolvedTags.map((tag, idx) => (
+                  <Fragment key={tag.id}>
+                    <TagBadge tag={tag} />
+                    {idx < resolvedTags.length - 1 ? (
+                      <span className="sr-only">, </span>
+                    ) : (
+                      <span className="sr-only">. </span>
+                    )}
+                  </Fragment>
                 ))}
               </div>
             ) : null}
@@ -218,11 +260,19 @@ export function KanbanCard({
                         (item) => item.completed,
                       ).length;
                       const isAllDone = total > 0 && completed === total;
+                      const tooltipLabel = `${group.title} (${completed} / ${total})`;
 
                       return (
                         <span
                           key={group.id}
-                          className={`group/cl relative inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
+                          onPointerEnter={(e) =>
+                            showFloatingChecklistTooltip(
+                              e.currentTarget,
+                              tooltipLabel,
+                            )
+                          }
+                          onPointerLeave={() => setBadgeTooltip(null)}
+                          className={`inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
                             isAllDone
                               ? 'border-green-200 bg-green-50 text-green-700'
                               : 'border-slate-200 bg-slate-50 text-slate-600'
@@ -232,15 +282,17 @@ export function KanbanCard({
                             className="h-3 w-3 shrink-0"
                             aria-hidden="true"
                           />
-                          <span className="sr-only">{group.title}: </span>
-                          <span>
-                            {completed} / {total}
+                          <span className="sr-only">
+                            , 체크리스트 {group.title} {completed} / {total}
                           </span>
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 max-w-56 truncate rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100"
+                            className="hidden max-w-28 truncate group-focus-visible/cardbody:inline"
                           >
-                            {group.title} ({completed} / {total})
+                            {group.title} ·{' '}
+                          </span>
+                          <span aria-hidden="true">
+                            {completed} / {total}
                           </span>
                         </span>
                       );
@@ -248,7 +300,7 @@ export function KanbanCard({
                   </div>
                 ) : null}
 
-                {card.targetSchedule ? (
+                {formattedSchedule ? (
                   <div
                     className={`inline-flex items-center gap-1.25 text-[11.5px] ${
                       isScheduleOverdue
@@ -273,12 +325,16 @@ export function KanbanCard({
                         aria-hidden="true"
                       />
                     )}
-                    {isScheduleOverdue ? (
-                      <span className="sr-only">기한 지남: </span>
-                    ) : isScheduleDueToday ? (
-                      <span className="sr-only">오늘 마감: </span>
-                    ) : null}
-                    <span>{formatScheduleDisplay(card.targetSchedule)}</span>
+                    <span className="sr-only">
+                      , 목표 일정{' '}
+                      {isScheduleOverdue
+                        ? '기한 지남 '
+                        : isScheduleDueToday
+                          ? '오늘 마감 '
+                          : ''}
+                      {formattedSchedule}
+                    </span>
+                    <span aria-hidden="true">{formattedSchedule}</span>
                   </div>
                 ) : null}
               </div>
@@ -306,6 +362,22 @@ export function KanbanCard({
           ) : null}
         </>
       )}
+
+      {badgeTooltip && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              aria-hidden="true"
+              style={{
+                left: `${badgeTooltip.left}px`,
+                top: `${badgeTooltip.top}px`,
+              }}
+              className="pointer-events-none fixed z-[90] max-w-60 truncate rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold text-slate-50 shadow-md"
+            >
+              {badgeTooltip.text}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

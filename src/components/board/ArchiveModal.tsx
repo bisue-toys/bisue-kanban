@@ -80,16 +80,16 @@ export function ArchiveModal({
   }, [archivedCards, searchQuery]);
 
   return (
-    <>
-      <ModalDialog
-        open={open}
-        onClose={() => {
-          setSearchQuery('');
-          onClose();
-        }}
-        ariaLabelledBy={headingId}
-        maxWidthClassName="max-w-2xl"
-      >
+    <ModalDialog
+      open={open}
+      onClose={() => {
+        setSearchQuery('');
+        onClose();
+      }}
+      ariaLabelledBy={headingId}
+      maxWidthClassName="max-w-2xl"
+      closeOnBackdropClick={cardToDelete === null && !confirmClearAll}
+    >
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -156,9 +156,9 @@ export function ArchiveModal({
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="검색어 지우기"
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  className="-mr-1 inline-flex min-h-6 min-w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-slate-700"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3 w-3" aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -249,7 +249,7 @@ export function ArchiveModal({
                       ) : null}
 
                       {archivedTime ? (
-                        <span className="text-slate-400">
+                        <span className="text-slate-500">
                           · {archivedTime} 보관됨
                         </span>
                       ) : null}
@@ -280,37 +280,36 @@ export function ArchiveModal({
             })
           )}
         </div>
-      </ModalDialog>
 
-      <ConfirmDialog
-        open={cardToDelete !== null}
-        title="보관된 카드 영구 삭제"
-        description={
-          cardToDelete
-            ? `"${cardToDelete.title}" 카드를 보관함에서 영구 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.`
-            : ''
-        }
-        confirmLabel="영구 삭제"
-        onCancel={() => setCardToDelete(null)}
-        onConfirm={() => {
-          if (cardToDelete) {
-            onDeleteCardPermanently(cardToDelete.id);
+        <ConfirmDialog
+          open={cardToDelete !== null}
+          title="보관된 카드 영구 삭제"
+          description={
+            cardToDelete
+              ? `"${cardToDelete.title}" 카드를 보관함에서 영구 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.`
+              : ''
           }
-          setCardToDelete(null);
-        }}
-      />
+          confirmLabel="영구 삭제"
+          onCancel={() => setCardToDelete(null)}
+          onConfirm={() => {
+            if (cardToDelete) {
+              onDeleteCardPermanently(cardToDelete.id);
+            }
+            setCardToDelete(null);
+          }}
+        />
 
-      <ConfirmDialog
-        open={confirmClearAll}
-        title="보관함 전체 비우기"
-        description={`"${board.name}" 보드의 보관함에 있는 카드 ${archivedCards.length}개를 모두 영구 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.`}
-        confirmLabel="모두 영구 삭제"
-        onCancel={() => setConfirmClearAll(false)}
-        onConfirm={() => {
-          onClearArchive();
-          setConfirmClearAll(false);
-        }}
-      />
-    </>
+        <ConfirmDialog
+          open={confirmClearAll}
+          title="보관함 전체 비우기"
+          description={`"${board.name}" 보드의 보관함에 있는 카드 ${archivedCards.length}개를 모두 영구 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.`}
+          confirmLabel="모두 영구 삭제"
+          onCancel={() => setConfirmClearAll(false)}
+          onConfirm={() => {
+            onClearArchive();
+            setConfirmClearAll(false);
+          }}
+        />
+      </ModalDialog>
   );
 }

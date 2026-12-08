@@ -22,6 +22,7 @@ import { validateAndParseBackupJson } from '../../domain/backupSchema';
 import { createId } from '../../domain/id';
 import { sortByOrder } from '../../domain/orderRules';
 import type { Board, KanbanData, Workspace } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineTextInput } from '../ui/InlineTextInput';
@@ -75,6 +76,8 @@ export function Sidebar() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const expandButtonRef = useRef<HTMLButtonElement | null>(null);
+  const closeDrawerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const wasMobileOverlayOpenRef = useRef(false);
 
   useEffect(() => {
     if (
@@ -95,6 +98,23 @@ export function Sidebar() {
   const isMobileOverlayDrawer =
     isNarrowViewport && !sidebarCollapsed && !isTutorialOpen;
 
+  // Manage focus into and out of the mobile overlay drawer (`role="dialog" aria-modal="true"`)
+  useEffect(() => {
+    const wasOpen = wasMobileOverlayOpenRef.current;
+    wasMobileOverlayOpenRef.current = isMobileOverlayDrawer;
+
+    if (!wasOpen && isMobileOverlayDrawer) {
+      window.requestAnimationFrame(() => {
+        closeDrawerButtonRef.current?.focus();
+      });
+    } else if (wasOpen && !isMobileOverlayDrawer) {
+      focusFallbackAfterRemoval([
+        '[data-mobile-menu-trigger="true"]',
+        '[data-view-heading="true"]',
+      ]);
+    }
+  }, [isMobileOverlayDrawer]);
+
   useEffect(() => {
     if (!isMobileOverlayDrawer || pendingConfirm !== null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -102,9 +122,6 @@ export function Sidebar() {
       if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
       toggleSidebarCollapsed();
-      window.requestAnimationFrame(() => {
-        expandButtonRef.current?.focus();
-      });
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -155,7 +172,7 @@ export function Sidebar() {
       {sidebarCollapsed ? (
         <aside
           aria-label="사이드바 빠른 메뉴"
-          className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3"
+          className="hidden h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3 md:flex"
         >
           <div className="flex flex-col items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
@@ -210,7 +227,6 @@ export function Sidebar() {
         </aside>
       ) : (
         <>
-          <div className="w-13 shrink-0 md:hidden" aria-hidden="true" />
           {isMobileOverlayDrawer ? (
             <div
               aria-hidden="true"
@@ -235,6 +251,7 @@ export function Sidebar() {
             </span>
           </div>
           <button
+            ref={closeDrawerButtonRef}
             type="button"
             onClick={toggleSidebarCollapsed}
             title="사이드바 접기"
@@ -346,15 +363,15 @@ export function Sidebar() {
                           />
                           <span className="truncate">{ws.name}</span>
                         </button>
-                        <div className="flex shrink-0 items-center gap-1 text-slate-400 opacity-80 transition-opacity group-hover:opacity-100">
+                        <div className="flex shrink-0 items-center gap-0.5 text-slate-500 opacity-85 transition-opacity group-hover:opacity-100">
                           <button
                             type="button"
                             onClick={() => setEditingWorkspaceId(ws.id)}
                             title="워크스페이스 이름 수정"
                             aria-label={`${ws.name} 이름 수정`}
-                            className="rounded p-1 hover:bg-slate-200/70 hover:text-slate-700"
+                            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-slate-200/70 hover:text-slate-700"
                           >
-                            <Pencil className="h-3 w-3" />
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -366,9 +383,9 @@ export function Sidebar() {
                             }
                             title="워크스페이스 삭제"
                             aria-label={`${ws.name} 삭제`}
-                            className="rounded p-1 hover:bg-red-50 hover:text-red-600"
+                            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-red-50 hover:text-red-600"
                           >
-                            <Trash2 className="h-3 w-3" />
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
                         </div>
                       </>
@@ -442,9 +459,9 @@ export function Sidebar() {
                                 }}
                                 title="보드 이름 수정"
                                 aria-label={`${board.name} 이름 수정`}
-                                className="rounded p-1 hover:bg-white/80"
+                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-white/80"
                               >
-                                <Pencil className="h-3 w-3" />
+                                <Pencil className="h-3 w-3" aria-hidden="true" />
                               </button>
                               <button
                                 type="button"
@@ -457,9 +474,9 @@ export function Sidebar() {
                                 }}
                                 title="보드 삭제"
                                 aria-label={`${board.name} 삭제`}
-                                className="rounded p-1 hover:bg-red-50 hover:text-red-600"
+                                className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-red-50 hover:text-red-600"
                               >
-                                <Trash2 className="h-3 w-3" />
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
                               </button>
                             </div>
                           </div>
@@ -658,7 +675,7 @@ export function Sidebar() {
                   <span>로컬 파일 자동 연결 (.json)</span>
                 </button>
               ) : (
-                <div className="rounded-md border border-slate-200 bg-white px-2 py-1.25 text-center text-[10px] text-slate-400">
+                <div className="rounded-md border border-slate-200 bg-white px-2 py-1.25 text-center text-[10px] font-medium text-slate-500">
                   현재 브라우저는 로컬 파일 자동 연결을 지원하지 않습니다
                 </div>
               )}
@@ -732,6 +749,7 @@ export function Sidebar() {
             });
           }
           setPendingConfirm(null);
+          focusFallbackAfterRemoval(['[data-view-heading="true"]']);
         }}
       />
 
@@ -753,6 +771,7 @@ export function Sidebar() {
             });
           }
           setPendingConfirm(null);
+          focusFallbackAfterRemoval(['[data-view-heading="true"]']);
         }}
       />
 

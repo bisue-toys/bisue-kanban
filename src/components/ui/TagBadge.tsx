@@ -22,11 +22,12 @@ export function TagBadge({ tag, showDot = false, onRemove }: TagBadgeProps) {
     >
       {showDot ? (
         <span
+          aria-hidden="true"
           style={{ backgroundColor: palette.dotColor }}
           className="h-1.5 w-1.5 shrink-0 rounded-full"
         />
       ) : null}
-      <span className="truncate max-w-36">{tag.name}</span>
+      <span className="max-w-36 truncate">{tag.name}</span>
       {onRemove ? (
         <button
           type="button"
@@ -35,9 +36,9 @@ export function TagBadge({ tag, showDot = false, onRemove }: TagBadgeProps) {
             onRemove();
           }}
           aria-label={`${tag.name} 태그 해제`}
-          className="ml-0.5 inline-flex items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100"
+          className="-my-1 -mr-1.5 ml-0.5 inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm opacity-75 transition-opacity hover:opacity-100"
         >
-          <X className="h-3 w-3" />
+          <X className="h-3 w-3" aria-hidden="true" />
         </button>
       ) : null}
     </span>

@@ -15,6 +15,7 @@ export interface ModalDialogProps {
   readonly maxWidthClassName?: string;
   readonly closeOnBackdropClick?: boolean;
   readonly closeOnEscape?: boolean;
+  readonly canCancelOnEscape?: () => boolean;
   readonly children: ReactNode;
 }
 
@@ -62,6 +63,7 @@ export function ModalDialog({
   maxWidthClassName = 'max-w-lg',
   closeOnBackdropClick = true,
   closeOnEscape = true,
+  canCancelOnEscape,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -75,7 +77,10 @@ export function ModalDialog({
     try {
       if (!supportsTopLayerExit()) {
         dialog.setAttribute('data-closing', '');
-        const animations = dialog.getAnimations({ subtree: true });
+        const animations =
+          typeof dialog.getAnimations === 'function'
+            ? dialog.getAnimations({ subtree: true })
+            : [];
         if (animations.length > 0) {
           await Promise.race([
             Promise.allSettled(animations.map((anim) => anim.finished)),
@@ -153,7 +158,7 @@ export function ModalDialog({
   };
 
   const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
-    if (!closeOnEscape) {
+    if (!closeOnEscape || (canCancelOnEscape && !canCancelOnEscape())) {
       event.preventDefault();
       return;
     }

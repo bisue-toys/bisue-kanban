@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   closestCorners,
   DndContext,
@@ -23,7 +23,7 @@ import {
   isBoardFilterActive,
 } from '../../domain/filterRules';
 import { isPristineInitialWorkspace } from '../../domain/initialSetup';
-import { sortByOrder } from '../../domain/orderRules';
+import { moveOrReorderCard, sortByOrder } from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
 import {
   isCardArchived,
@@ -31,6 +31,7 @@ import {
   type Card,
   type Tag,
 } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineTextInput } from '../ui/InlineTextInput';
@@ -80,14 +81,10 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const [pendingDeleteCard, setPendingDeleteCard] = useState<Card | null>(null);
   const [activeDragCardId, setActiveDragCardId] = useState<string | null>(null);
   const [activeDragLineId, setActiveDragLineId] = useState<string | null>(null);
-  const [todayIso, setTodayIso] = useState(() => getTodayLocalIso());
-  const dragCardSnapshotRef = useRef<
-    ReadonlyArray<{
-      readonly cardId: string;
-      readonly lineId: string;
-      readonly order: number;
-    }> | null
+  const [dragPreviewCards, setDragPreviewCards] = useState<
+    readonly Card[] | null
   >(null);
+  const [todayIso, setTodayIso] = useState(() => getTodayLocalIso());
 
   // Refresh todayIso when tab regains visibility or crosses midnight
   useEffect(() => {
@@ -153,6 +150,12 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [data.cards, board.id],
   );
 
+  // Use transient local preview state during active drag so pointer moves never trigger mid-drag IndexedDB / BroadcastChannel / file writes
+  const effectiveBoardCards =
+    activeDragCardId !== null && dragPreviewCards !== null
+      ? dragPreviewCards
+      : allBoardCards;
+
   const archivedBoardCards = useMemo(
     () => data.cards.filter((c) => c.boardId === board.id && isCardArchived(c)),
     [data.cards, board.id],
@@ -163,21 +166,21 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const visibleBoardCards = useMemo(
     () =>
       filterCardsForBoard(
-        allBoardCards,
+        effectiveBoardCards,
         boardFilter,
         todayIso,
         tempExemptCardIds,
       ),
-    [allBoardCards, boardFilter, todayIso, tempExemptCardIds],
+    [effectiveBoardCards, boardFilter, todayIso, tempExemptCardIds],
   );
 
   const totalCountByLineId = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const card of allBoardCards) {
+    for (const card of effectiveBoardCards) {
       counts.set(card.lineId, (counts.get(card.lineId) ?? 0) + 1);
     }
     return counts;
-  }, [allBoardCards]);
+  }, [effectiveBoardCards]);
 
   const visibleCardsByLineId = useMemo(() => {
     const grouped = new Map<string, typeof visibleBoardCards>();
@@ -193,9 +196,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const activeDragCard = useMemo(
     () =>
       activeDragCardId
-        ? allBoardCards.find((c) => c.id === activeDragCardId) ?? null
+        ? effectiveBoardCards.find((c) => c.id === activeDragCardId) ?? null
         : null,
-    [activeDragCardId, allBoardCards],
+    [activeDragCardId, effectiveBoardCards],
   );
 
   const activeDragLine = useMemo(
@@ -209,27 +212,18 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const handleDragStart = (event: DragStartEvent) => {
     const parsed = parseSortableId(event.active.id);
     if (parsed?.kind === 'card') {
-      dragCardSnapshotRef.current = allBoardCards.map((c) => ({
-        cardId: c.id,
-        lineId: c.lineId,
-        order: c.order,
-      }));
+      setDragPreviewCards(allBoardCards);
       setActiveDragCardId(parsed.entityId);
       setActiveDragLineId(null);
     } else if (parsed?.kind === 'line') {
+      setDragPreviewCards(null);
       setActiveDragLineId(parsed.entityId);
       setActiveDragCardId(null);
     }
   };
 
   const handleDragCancel = () => {
-    if (dragCardSnapshotRef.current) {
-      dispatch({
-        type: 'RESTORE_CARD_POSITIONS',
-        positions: dragCardSnapshotRef.current,
-      });
-      dragCardSnapshotRef.current = null;
-    }
+    setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
   };
@@ -242,70 +236,92 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     const overParsed = parseSortableId(over.id);
     if (!activeParsed || activeParsed.kind !== 'card' || !overParsed) return;
 
-    const activeCard = allBoardCards.find(
-      (c) => c.id === activeParsed.entityId,
-    );
-    if (!activeCard) return;
+    setDragPreviewCards((prev) => {
+      const current = prev ?? allBoardCards;
+      const activeCard = current.find((c) => c.id === activeParsed.entityId);
+      if (!activeCard) return current;
 
-    if (overParsed.kind === 'card') {
-      const overCard = allBoardCards.find((c) => c.id === overParsed.entityId);
-      if (!overCard || activeCard.lineId === overCard.lineId) return;
+      if (overParsed.kind === 'card') {
+        const overCard = current.find((c) => c.id === overParsed.entityId);
+        if (!overCard || activeCard.lineId === overCard.lineId) return current;
+        return moveOrReorderCard(
+          current,
+          activeCard.id,
+          overCard.lineId,
+          overCard.id,
+        );
+      }
 
-      dispatch({
-        type: 'MOVE_OR_REORDER_CARD',
-        activeCardId: activeCard.id,
-        targetLineId: overCard.lineId,
-        overCardId: overCard.id,
-      });
-    } else if (overParsed.kind === 'line') {
-      if (activeCard.lineId === overParsed.entityId) return;
+      if (overParsed.kind === 'line') {
+        if (activeCard.lineId === overParsed.entityId) return current;
+        return moveOrReorderCard(current, activeCard.id, overParsed.entityId);
+      }
 
-      dispatch({
-        type: 'MOVE_OR_REORDER_CARD',
-        activeCardId: activeCard.id,
-        targetLineId: overParsed.entityId,
-      });
-    }
+      return current;
+    });
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    dragCardSnapshotRef.current = null;
+    const currentPreview = dragPreviewCards ?? allBoardCards;
+    setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
+
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (!over) return;
 
     const activeParsed = parseSortableId(active.id);
     const overParsed = parseSortableId(over.id);
     if (!activeParsed || !overParsed) return;
 
     if (activeParsed.kind === 'line' && overParsed.kind === 'line') {
-      dispatch({
-        type: 'REORDER_LINES',
-        boardId: board.id,
-        activeLineId: activeParsed.entityId,
-        overLineId: overParsed.entityId,
-      });
+      if (active.id !== over.id) {
+        dispatch({
+          type: 'REORDER_LINES',
+          boardId: board.id,
+          activeLineId: activeParsed.entityId,
+          overLineId: overParsed.entityId,
+        });
+      }
       return;
     }
 
     if (activeParsed.kind === 'card') {
+      let finalCards = currentPreview;
       if (overParsed.kind === 'card') {
-        const overCard = allBoardCards.find(
+        const overCard = currentPreview.find(
           (c) => c.id === overParsed.entityId,
         );
-        if (!overCard) return;
-        dispatch({
-          type: 'MOVE_OR_REORDER_CARD',
-          activeCardId: activeParsed.entityId,
-          targetLineId: overCard.lineId,
-          overCardId: overCard.id,
-        });
+        if (overCard) {
+          finalCards = moveOrReorderCard(
+            currentPreview,
+            activeParsed.entityId,
+            overCard.lineId,
+            overCard.id,
+          );
+        }
       } else if (overParsed.kind === 'line') {
+        finalCards = moveOrReorderCard(
+          currentPreview,
+          activeParsed.entityId,
+          overParsed.entityId,
+        );
+      }
+
+      const origById = new Map(
+        allBoardCards.map((c) => [c.id, { lineId: c.lineId, order: c.order }]),
+      );
+      const changedPositions = finalCards
+        .filter((c) => {
+          const orig = origById.get(c.id);
+          return !orig || orig.lineId !== c.lineId || orig.order !== c.order;
+        })
+        .map((c) => ({ cardId: c.id, lineId: c.lineId, order: c.order }));
+
+      if (changedPositions.length > 0) {
         dispatch({
-          type: 'MOVE_OR_REORDER_CARD',
-          activeCardId: activeParsed.entityId,
-          targetLineId: overParsed.entityId,
+          type: 'RESTORE_CARD_POSITIONS',
+          positions: changedPositions,
         });
       }
     }
@@ -332,12 +348,25 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           activeCardId: cardId,
           targetLineId,
         }),
-      onArchiveCard: (cardId) => dispatch({ type: 'ARCHIVE_CARD', cardId }),
+      onArchiveCard: (cardId) => {
+        const target = allBoardCards.find((c) => c.id === cardId);
+        dispatch({ type: 'ARCHIVE_CARD', cardId });
+        focusFallbackAfterRemoval(
+          target
+            ? [
+                `[data-line-id="${target.lineId}"] [data-card-body]`,
+                `[data-line-add-btn="${target.lineId}"]`,
+                '[data-view-heading="true"]',
+              ]
+            : ['[data-view-heading="true"]'],
+        );
+      },
       onRequestDeleteCard: (targetCard) => setPendingDeleteCard(targetCard),
     }),
     [
       availableBoardTags,
       boardLines,
+      allBoardCards,
       dispatch,
       duplicateCard,
       toggleCardTag,
@@ -368,14 +397,15 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       {!isTutorialOpen &&
       !isInitialSetupCompleted &&
       isPristineInitialWorkspace(data) ? (
-        <div className="kb-surface-enter mx-6 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-4 py-2.75">
+        <div className="kb-surface-enter mx-3 mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/70 px-3.5 py-2.25 md:mx-6 md:mt-4 md:gap-3 md:px-4 md:py-2.75">
           <div className="flex items-center gap-2.5 text-xs text-slate-700">
             <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
-              <Wand2 className="h-3.5 w-3.5" />
+              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <span>
               아직 등록된 태그와 카드가 없습니다. 각 라인의{' '}
-              <strong className="font-semibold text-slate-900">+</strong> 버튼으로 바로 카드를 추가하거나 추천 예시로 초기 태그를 한 번에 세팅해 보세요.
+              <strong className="font-semibold text-slate-900">+</strong>{' '}
+              버튼으로 바로 카드를 추가하거나 추천 예시로 초기 태그를 한 번에 세팅해 보세요.
             </span>
           </div>
           <button
@@ -383,7 +413,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
             onClick={openInitialSetup}
             className="inline-flex shrink-0 items-center gap-1.25 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-indigo-700"
           >
-            <Wand2 className="h-3.25 w-3.25" />
+            <Wand2 className="h-3.25 w-3.25" aria-hidden="true" />
             <span>초기 태그 · 보드 설정하기</span>
           </button>
         </div>
@@ -399,7 +429,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
             onClick={() => setIsAddingLine(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             <span>새 라인 추가</span>
           </button>
         </div>
@@ -412,10 +442,10 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="flex flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-6 py-5">
+          <div className="flex flex-1 snap-x snap-mandatory items-start gap-3 overflow-x-auto overflow-y-hidden px-3 py-3.5 md:snap-none md:gap-4 md:px-6 md:py-5">
             <div
               data-tour="board-lines"
-              className="flex max-h-full items-start gap-4"
+              className="flex max-h-full items-start gap-3 md:gap-4"
             >
               <SortableContext
                 items={lineSortableIds}
@@ -453,7 +483,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
 
             {/* Add New Line Column */}
             {isAddingLine ? (
-              <div className="w-60 shrink-0 rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
+              <div className="w-60 shrink-0 snap-start rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
                 <InlineTextInput
                   placeholder="새 라인 이름 (예: 검수중)..."
                   onSave={(title) => {
@@ -471,9 +501,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
               <button
                 type="button"
                 onClick={() => setIsAddingLine(true)}
-                className="flex h-11 w-48 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/65 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:bg-white hover:text-indigo-700"
+                className="flex h-11 w-48 shrink-0 snap-start items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/65 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:bg-white hover:text-indigo-700"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>새 라인 추가</span>
               </button>
             )}
@@ -487,11 +517,6 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                   tagMap={tagMap}
                   compactView={board.compactView}
                   todayIso={todayIso}
-                  isCompletedLine={/완료|done|complete/i.test(
-                    boardLines
-                      .find((l) => l.id === activeDragCard.lineId)
-                      ?.title.trim() ?? '',
-                  )}
                   onClick={() => undefined}
                   isOverlay
                 />
@@ -499,7 +524,10 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
             ) : activeDragLine ? (
               <div className="flex w-72 items-center justify-between rounded-xl border border-indigo-300 bg-slate-100/95 px-3 py-2.75 shadow-2xl ring-4 ring-indigo-500/15">
                 <div className="flex items-center gap-1.5">
-                  <GripVertical className="h-3.5 w-3.5 text-indigo-500" />
+                  <GripVertical
+                    className="h-3.5 w-3.5 text-indigo-500"
+                    aria-hidden="true"
+                  />
                   <span className="text-[13.5px] font-bold text-slate-900">
                     {activeDragLine.title}
                   </span>
@@ -542,10 +570,20 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         confirmLabel="카드 삭제"
         onCancel={() => setPendingDeleteCard(null)}
         onConfirm={() => {
+          const targetLineId = pendingDeleteCard?.lineId;
           if (pendingDeleteCard) {
             dispatch({ type: 'DELETE_CARD', cardId: pendingDeleteCard.id });
           }
           setPendingDeleteCard(null);
+          focusFallbackAfterRemoval(
+            targetLineId
+              ? [
+                  `[data-line-id="${targetLineId}"] [data-card-body]`,
+                  `[data-line-add-btn="${targetLineId}"]`,
+                  '[data-view-heading="true"]',
+                ]
+              : ['[data-view-heading="true"]'],
+          );
         }}
       />
     </div>

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent as ReactFocusEvent,
 } from 'react';
 import {
   AlertTriangle,
@@ -26,6 +27,7 @@ import {
 import { sortByOrder } from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
 import type { Board, Card, Line, Tag, TargetSchedule } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ModalDialog } from '../ui/ModalDialog';
@@ -88,6 +90,7 @@ export function CardDetailModal() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const tagDropdownRef = useRef<HTMLDivElement | null>(null);
+  const tagTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isTitleFocusedRef = useRef(false);
   const lastCardIdRef = useRef<string | undefined>(undefined);
   const lastSnapshotRef = useRef<{
@@ -219,17 +222,17 @@ export function CardDetailModal() {
   };
 
   return (
-    <>
-      <ModalDialog
-        open={isOpen}
-        onClose={() => {
-          if (isOpen) {
-            closeCardModal();
-          }
-        }}
-        ariaLabelledBy={headingId}
-        maxWidthClassName="max-w-[1120px]"
-      >
+    <ModalDialog
+      open={isOpen}
+      onClose={() => {
+        if (isOpen) {
+          closeCardModal();
+        }
+      }}
+      ariaLabelledBy={headingId}
+      maxWidthClassName="max-w-[1120px]"
+      closeOnBackdropClick={!confirmDeleteOpen}
+    >
         {/* Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-3.5">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -340,7 +343,7 @@ export function CardDetailModal() {
 
             <Suspense
               fallback={
-                <div className="flex min-h-80 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-400">
+                <div className="flex min-h-80 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
                   마크다운 에디터를 불러오는 중...
                 </div>
               }
@@ -366,7 +369,7 @@ export function CardDetailModal() {
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-600">
                   태그{' '}
-                  <span className="text-[10.5px] font-medium text-slate-400">
+                  <span className="text-[10.5px] font-medium text-slate-500">
                     (범위 구분 없이 통합 선택)
                   </span>
                 </span>
@@ -391,29 +394,42 @@ export function CardDetailModal() {
                 <div
                   ref={tagDropdownRef}
                   className="relative"
+                  onBlur={(e: ReactFocusEvent<HTMLDivElement>) => {
+                    if (
+                      tagDropdownOpen &&
+                      !e.currentTarget.contains(e.relatedTarget as Node | null)
+                    ) {
+                      setTagDropdownOpen(false);
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (tagDropdownOpen && e.key === 'Escape') {
                       e.preventDefault();
                       e.stopPropagation();
                       setTagDropdownOpen(false);
+                      tagTriggerRef.current?.focus();
                     }
                   }}
                 >
                   <button
+                    ref={tagTriggerRef}
                     type="button"
                     aria-expanded={tagDropdownOpen}
                     onClick={() => setTagDropdownOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.75 text-[11px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                    className="inline-flex min-h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.75 text-[11px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
                   >
-                    <Plus className="h-3 w-3" />
+                    <Plus className="h-3 w-3" aria-hidden="true" />
                     <span>태그 선택</span>
-                    <ChevronDown className="h-3 w-3 opacity-70" />
+                    <ChevronDown
+                      className="h-3 w-3 opacity-70"
+                      aria-hidden="true"
+                    />
                   </button>
 
                   {tagDropdownOpen ? (
                     <div className="kb-popover-left absolute top-7 left-0 z-30 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
                       {unattachedTags.length === 0 ? (
-                        <p className="px-2 py-2.5 text-center text-[11.5px] text-slate-400">
+                        <p className="px-2 py-2.5 text-center text-[11.5px] text-slate-500">
                           선택 가능한 태그가 더 없습니다.
                         </p>
                       ) : (
@@ -431,7 +447,7 @@ export function CardDetailModal() {
                               className="flex items-center justify-between rounded-lg px-2 py-1.25 text-left hover:bg-slate-50"
                             >
                               <TagBadge tag={tag} showDot />
-                              <span className="text-[10.5px] text-slate-400">
+                              <span className="text-[10.5px] text-slate-500">
                                 추가
                               </span>
                             </button>
@@ -597,8 +613,14 @@ export function CardDetailModal() {
                 <button
                   type="button"
                   onClick={() => {
+                    const targetLineId = displayCard.lineId;
                     dispatch({ type: 'ARCHIVE_CARD', cardId: displayCard.id });
                     closeCardModal();
+                    focusFallbackAfterRemoval([
+                      `[data-line-id="${targetLineId}"] [data-card-body]`,
+                      `[data-line-add-btn="${targetLineId}"]`,
+                      '[data-view-heading="true"]',
+                    ]);
                   }}
                   className="inline-flex items-center gap-1.25 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.75 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
                 >
@@ -617,20 +639,25 @@ export function CardDetailModal() {
             </div>
           </div>
         </div>
-      </ModalDialog>
 
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title="카드 삭제"
-        description={`"${displayCard.title}" 카드를 삭제하시겠습니까? 카드 내용과 체크리스트가 모두 영구 삭제됩니다.`}
-        confirmLabel="카드 삭제"
-        onCancel={() => setConfirmDeleteOpen(false)}
-        onConfirm={() => {
-          dispatch({ type: 'DELETE_CARD', cardId: displayCard.id });
-          setConfirmDeleteOpen(false);
-          closeCardModal();
-        }}
-      />
-    </>
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title="카드 삭제"
+          description={`"${displayCard.title}" 카드를 삭제하시겠습니까? 카드 내용과 체크리스트가 모두 영구 삭제됩니다.`}
+          confirmLabel="카드 삭제"
+          onCancel={() => setConfirmDeleteOpen(false)}
+          onConfirm={() => {
+            const targetLineId = displayCard.lineId;
+            dispatch({ type: 'DELETE_CARD', cardId: displayCard.id });
+            setConfirmDeleteOpen(false);
+            closeCardModal();
+            focusFallbackAfterRemoval([
+              `[data-line-id="${targetLineId}"] [data-card-body]`,
+              `[data-line-add-btn="${targetLineId}"]`,
+              '[data-view-heading="true"]',
+            ]);
+          }}
+        />
+      </ModalDialog>
   );
 }

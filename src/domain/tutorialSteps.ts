@@ -264,6 +264,33 @@ export function computeCoachmarkPosition(
     return centered;
   }
 
+  // On narrow/mobile screens (< 640px), dock the coachmark at the opposite vertical edge
+  // from the spotlighted target so the highlighted UI remains unobstructed.
+  if (viewport.width < 640) {
+    const mobileMargin = 12;
+    const effectiveWidth = Math.min(
+      cardSize.width,
+      viewport.width - mobileMargin * 2,
+    );
+    const targetCenterY = targetRect.top + targetRect.height / 2;
+    const placeAtBottom = targetCenterY <= viewport.height * 0.48;
+    const dockedTop = placeAtBottom
+      ? viewport.height - cardSize.height - mobileMargin
+      : mobileMargin;
+
+    return {
+      top: clamp(
+        Math.round(dockedTop),
+        mobileMargin,
+        viewport.height - cardSize.height - mobileMargin,
+      ),
+      left: Math.max(
+        mobileMargin,
+        Math.round((viewport.width - effectiveWidth) / 2),
+      ),
+    };
+  }
+
   let top = centered.top;
   let left = centered.left;
 

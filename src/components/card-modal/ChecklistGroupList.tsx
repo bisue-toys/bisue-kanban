@@ -68,7 +68,7 @@ export function ChecklistGroupList({
         ) : null}
 
         {groups.length === 0 && !isAddingGroup ? (
-          <div className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-3 py-5 text-center text-xs text-slate-400">
+          <div className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-3 py-5 text-center text-xs text-slate-500">
             체크리스트 그룹을 추가해 세부 작업을 단계별로 관리해 보세요.
           </div>
         ) : null}
@@ -122,15 +122,15 @@ export function ChecklistGroupList({
                       </span>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1 text-slate-400">
+                    <div className="flex shrink-0 items-center gap-1 text-slate-500">
                       <button
                         type="button"
                         onClick={() => setEditingGroupId(group.id)}
                         title="그룹명 수정"
                         aria-label={`${group.title} 그룹명 수정`}
-                        className="rounded p-1 hover:bg-slate-100 hover:text-slate-700"
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-slate-100 hover:text-slate-700"
                       >
-                        <Pencil className="h-3 w-3" />
+                        <Pencil className="h-3 w-3" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -147,9 +147,9 @@ export function ChecklistGroupList({
                         }}
                         title="그룹 삭제"
                         aria-label={`${group.title} 그룹 삭제`}
-                        className="rounded p-1 hover:bg-red-50 hover:text-red-600"
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-red-50 hover:text-red-600"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
                       </button>
                     </div>
                   </>
@@ -202,6 +202,7 @@ export function ChecklistGroupList({
                       <div className="flex min-w-0 flex-1 items-center gap-2">
                         <button
                           type="button"
+                          aria-pressed={item.completed}
                           onClick={() =>
                             dispatch({
                               type: 'UPDATE_CHECKLIST_ITEM',
@@ -212,19 +213,25 @@ export function ChecklistGroupList({
                             })
                           }
                           aria-label={`${item.text} 완료 체크 토글`}
-                          className="shrink-0 text-slate-400 hover:text-indigo-600"
+                          className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded text-slate-500 hover:text-indigo-600"
                         >
                           {item.completed ? (
-                            <CheckSquare className="kb-check-pop h-3.75 w-3.75 text-indigo-600" />
+                            <CheckSquare
+                              className="kb-check-pop h-3.75 w-3.75 text-indigo-600"
+                              aria-hidden="true"
+                            />
                           ) : (
-                            <Square className="h-3.75 w-3.75 transition-transform hover:scale-105" />
+                            <Square
+                              className="h-3.75 w-3.75 transition-transform hover:scale-105"
+                              aria-hidden="true"
+                            />
                           )}
                         </button>
                         <span
                           onDoubleClick={() => setEditingItemKey(itemKey)}
                           className={`min-w-0 flex-1 text-xs leading-snug transition-colors duration-150 ${
                             item.completed
-                              ? 'text-slate-400 line-through'
+                              ? 'text-slate-500 line-through'
                               : 'font-medium text-slate-800'
                           }`}
                         >
@@ -232,15 +239,15 @@ export function ChecklistGroupList({
                         </span>
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1 text-slate-400 opacity-75 transition-opacity group-hover/item:opacity-100">
+                      <div className="flex shrink-0 items-center gap-1 text-slate-500 opacity-85 transition-opacity group-hover/item:opacity-100">
                         <button
                           type="button"
                           onClick={() => setEditingItemKey(itemKey)}
                           title="항목 수정"
                           aria-label={`${item.text} 항목 수정`}
-                          className="rounded p-0.5 hover:bg-slate-200/70 hover:text-slate-700"
+                          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-slate-200/70 hover:text-slate-700"
                         >
-                          <Pencil className="h-3 w-3" />
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
                         </button>
                         <button
                           type="button"
@@ -254,9 +261,9 @@ export function ChecklistGroupList({
                           }
                           title="항목 삭제"
                           aria-label={`${item.text} 항목 삭제`}
-                          className="rounded p-0.5 hover:bg-red-50 hover:text-red-600"
+                          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-red-50 hover:text-red-600"
                         >
-                          <X className="h-3.25 w-3.25" />
+                          <X className="h-3.25 w-3.25" aria-hidden="true" />
                         </button>
                       </div>
                     </div>

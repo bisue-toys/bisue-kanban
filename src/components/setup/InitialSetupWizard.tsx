@@ -144,13 +144,22 @@ export function InitialSetupWizard() {
   const wsInputRef = useRef<HTMLInputElement | null>(null);
   const boardInputRef = useRef<HTMLInputElement | null>(null);
   const hasMountedOpenRef = useRef(false);
+  const wasWizardOpenRef = useRef(false);
+  const openedAtRef = useRef(0);
 
-  // Reset form defaults cleanly whenever the wizard opens
+  // Reset form defaults ONLY on the false -> true open edge so external tab-sync updates never wipe user drafts
   useEffect(() => {
     if (!isInitialSetupOpen) {
+      wasWizardOpenRef.current = false;
       hasMountedOpenRef.current = false;
       return;
     }
+    if (wasWizardOpenRef.current) {
+      return;
+    }
+    wasWizardOpenRef.current = true;
+    openedAtRef.current =
+      typeof performance !== 'undefined' ? performance.now() : 0;
 
     const firstWsName = data.workspaces[0]?.name ?? '내 워크스페이스';
     setStepIndex(0);
@@ -368,36 +377,51 @@ export function InitialSetupWizard() {
     }
   };
 
+  const commitPendingStepDrafts = () => {
+    if (newLineDraft.trim()) {
+      const trimmedLine = newLineDraft.trim();
+      setLineTitles((prev) =>
+        prev.some((existing) => existing.toLowerCase() === trimmedLine.toLowerCase())
+          ? prev
+          : [...prev, trimmedLine],
+      );
+      setSelectedPresetId('custom');
+      setNewLineDraft('');
+    }
+
+    if (customTagName.trim()) {
+      const trimmedTag = customTagName.trim();
+      const validHex = normalizeHexColor(customTagColor) ?? '#2563EB';
+      setSelectedTags((prev) =>
+        prev.some((t) => t.name.trim().toLowerCase() === trimmedTag.toLowerCase())
+          ? prev
+          : [
+              ...prev,
+              {
+                key: createId('draft_tg'),
+                name: trimmedTag,
+                color: validHex,
+                scopeType: customTagScope,
+              },
+            ],
+      );
+      setCustomTagName('');
+      setCustomTagError(null);
+    }
+  };
+
   const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (stepIndex === 0) {
       if (!validateStepOne()) return;
+      commitPendingStepDrafts();
       setStepIndex(1);
       return;
     }
 
     if (stepIndex === 1) {
-      // If user typed a custom tag name and clicked Next without pressing '+ 태그 담기', include it gracefully if non-duplicate
-      if (customTagName.trim()) {
-        const trimmed = customTagName.trim();
-        const dup = selectedTags.some(
-          (t) => t.name.trim().toLowerCase() === trimmed.toLowerCase(),
-        );
-        if (!dup) {
-          setSelectedTags((prev) => [
-            ...prev,
-            {
-              key: createId('draft_tg'),
-              name: trimmed,
-              color: normalizeHexColor(customTagColor) ?? '#2563EB',
-              scopeType: customTagScope,
-            },
-          ]);
-        }
-        setCustomTagName('');
-        setCustomTagError(null);
-      }
+      commitPendingStepDrafts();
       setStepIndex(2);
       return;
     }
@@ -406,6 +430,32 @@ export function InitialSetupWizard() {
       setStepIndex(0);
       return;
     }
+
+    const finalLines =
+      newLineDraft.trim() &&
+      !lineTitles.some(
+        (existing) =>
+          existing.toLowerCase() === newLineDraft.trim().toLowerCase(),
+      )
+        ? [...lineTitles, newLineDraft.trim()]
+        : lineTitles;
+
+    const finalTags =
+      customTagName.trim() &&
+      !selectedTags.some(
+        (t) =>
+          t.name.trim().toLowerCase() === customTagName.trim().toLowerCase(),
+      )
+        ? [
+            ...selectedTags,
+            {
+              key: createId('draft_tg'),
+              name: customTagName.trim(),
+              color: normalizeHexColor(customTagColor) ?? '#2563EB',
+              scopeType: customTagScope,
+            },
+          ]
+        : selectedTags;
 
     // Include any uncommitted starter card draft still sitting in the input box
     const finalStarterCards = starterCardTitle.trim()
@@ -422,8 +472,8 @@ export function InitialSetupWizard() {
     completeInitialSetup({
       workspaceName: workspaceName.trim(),
       boardName: boardName.trim(),
-      lineTitles,
-      tags: selectedTags,
+      lineTitles: finalLines,
+      tags: finalTags,
       starterCards: finalStarterCards,
     });
   };
@@ -439,7 +489,12 @@ export function InitialSetupWizard() {
       ariaLabelledBy={dialogTitleId}
       maxWidthClassName="max-w-2xl"
       closeOnBackdropClick={false}
-      closeOnEscape={false}
+      closeOnEscape={true}
+      canCancelOnEscape={() => {
+        const now =
+          typeof performance !== 'undefined' ? performance.now() : 1000;
+        return now - openedAtRef.current > 350;
+      }}
     >
       {/* Top Header */}
       <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-4">
@@ -489,6 +544,7 @@ export function InitialSetupWizard() {
                     if (step.index > 0 && stepIndex === 0 && !validateStepOne()) {
                       return;
                     }
+                    commitPendingStepDrafts();
                     setStepIndex(step.index);
                   }}
                   className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
@@ -718,9 +774,9 @@ export function InitialSetupWizard() {
                           type="button"
                           onClick={() => handleRemoveLineTitle(idx)}
                           aria-label={`${title} 단계 제거`}
-                          className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                          className="-my-0.5 -mr-1 ml-0.5 inline-flex min-h-6 min-w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-red-600"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3 w-3" aria-hidden="true" />
                         </button>
                       ) : null}
                     </span>
@@ -969,7 +1025,7 @@ export function InitialSetupWizard() {
                         onClick={() => setCustomTagColor(hex)}
                         aria-label={`태그 색상 ${hex} 선택`}
                         style={{ backgroundColor: hex }}
-                        className={`h-5 w-5 rounded-full border transition-transform ${
+                        className={`h-6 w-6 rounded-full border transition-transform ${
                           customTagColor.toUpperCase() === hex.toUpperCase()
                             ? 'scale-110 border-slate-900 ring-2 ring-indigo-500/30'
                             : 'border-black/15'
@@ -1054,16 +1110,16 @@ export function InitialSetupWizard() {
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 shadow-2xs"
                       >
                         <TagBadge tag={draftToPreviewTag(draft)} showDot />
-                        <span className="text-[10px] font-semibold text-slate-400">
+                        <span className="text-[10px] font-semibold text-slate-500">
                           {SCOPE_LABELS[draft.scopeType]}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleRemoveSelectedTag(draft.key)}
                           aria-label={`${draft.name} 태그 선택 취소`}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-red-600"
+                          className="-my-0.5 -mr-0.5 inline-flex min-h-6 min-w-6 items-center justify-center rounded text-slate-500 hover:bg-slate-100 hover:text-red-600"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3 w-3" aria-hidden="true" />
                         </button>
                       </span>
                     ))}
@@ -1174,7 +1230,7 @@ export function InitialSetupWizard() {
                     <ListChecks className="h-3.5 w-3.5 text-indigo-600" />
                     <span>시작 카드 목록 ({starterCards.length}개)</span>
                   </span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-slate-500">
                     비워두면 카드 없는 깨끗한 보드로 시작합니다
                   </span>
                 </div>
