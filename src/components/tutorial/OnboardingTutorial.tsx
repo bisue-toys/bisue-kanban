@@ -30,6 +30,7 @@ export function OnboardingTutorial() {
     openCardModal,
     closeCardModal,
     ensureSidebarExpanded,
+    collapseSidebar,
     dismissTutorial,
   } = useKanban();
 
@@ -63,7 +64,18 @@ export function OnboardingTutorial() {
   useEffect(() => {
     if (!isTutorialOpen) return;
 
-    if (currentStep.scene.requireExpandedSidebar) {
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
+    const targetsSidebar =
+      currentStep.targetSelector === '[data-tour="sidebar-workspaces"]' ||
+      currentStep.targetSelector === '[data-tour="sidebar-footer"]';
+
+    if (isNarrow) {
+      if (targetsSidebar) {
+        ensureSidebarExpanded();
+      } else {
+        collapseSidebar();
+      }
+    } else if (currentStep.scene.requireExpandedSidebar) {
       ensureSidebarExpanded();
     }
 
@@ -111,6 +123,7 @@ export function OnboardingTutorial() {
     data.lines,
     data.cards,
     ensureSidebarExpanded,
+    collapseSidebar,
     openTagManagement,
     returnToBoardView,
     openCardModal,

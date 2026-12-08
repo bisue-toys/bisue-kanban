@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -43,6 +43,7 @@ export function Sidebar() {
     activeView,
     activeBoardId,
     sidebarCollapsed,
+    isTutorialOpen,
     requiresResetForInitialSetup,
     localFileSync,
     dispatch,
@@ -71,8 +72,46 @@ export function Sidebar() {
     null,
   );
   const [importError, setImportError] = useState<string | null>(null);
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const expandButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const mql = window.matchMedia('(max-width: 767px)');
+    const handleMediaChange = (event: MediaQueryListEvent) => {
+      setIsNarrowViewport(event.matches);
+    };
+    setIsNarrowViewport(mql.matches);
+    mql.addEventListener('change', handleMediaChange);
+    return () => mql.removeEventListener('change', handleMediaChange);
+  }, []);
+
+  const isMobileOverlayDrawer =
+    isNarrowViewport && !sidebarCollapsed && !isTutorialOpen;
+
+  useEffect(() => {
+    if (!isMobileOverlayDrawer || pendingConfirm !== null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      toggleSidebarCollapsed();
+      window.requestAnimationFrame(() => {
+        expandButtonRef.current?.focus();
+      });
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileOverlayDrawer, pendingConfirm, toggleSidebarCollapsed]);
 
   const orderedWorkspaces = sortByOrder(data.workspaces);
 
@@ -129,19 +168,24 @@ export function Sidebar() {
   return (
     <>
       {sidebarCollapsed ? (
-        <aside className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3">
+        <aside
+          aria-label="사이드바 빠른 메뉴"
+          className="flex h-full w-13 shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-white py-3"
+        >
           <div className="flex flex-col items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-              <Kanban className="h-4 w-4" />
+              <Kanban className="h-4 w-4" aria-hidden="true" />
             </div>
             <button
+              ref={expandButtonRef}
               type="button"
               onClick={toggleSidebarCollapsed}
               title="사이드바 펼치기"
               aria-label="사이드바 펼치기"
+              aria-expanded={false}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition-colors hover:bg-slate-100"
             >
-              <PanelLeftOpen className="h-4 w-4" />
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -180,12 +224,26 @@ export function Sidebar() {
           </div>
         </aside>
       ) : (
-        <aside className="flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+        <>
+          <div className="w-13 shrink-0 md:hidden" aria-hidden="true" />
+          {isMobileOverlayDrawer ? (
+            <div
+              aria-hidden="true"
+              onClick={toggleSidebarCollapsed}
+              className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px] md:hidden"
+            />
+          ) : null}
+          <aside
+            role={isMobileOverlayDrawer ? 'dialog' : undefined}
+            aria-modal={isMobileOverlayDrawer ? true : undefined}
+            aria-label="워크스페이스 내비게이션"
+            className="fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-2xl md:static md:z-auto md:shadow-none"
+          >
         {/* Brand Header */}
         <div className="flex h-14.5 shrink-0 items-center justify-between border-b border-slate-100 px-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-              <Kanban className="h-4 w-4" />
+              <Kanban className="h-4 w-4" aria-hidden="true" />
             </div>
             <span className="text-[14.5px] font-bold tracking-tight text-slate-900">
               Kanban Workspace
@@ -196,9 +254,10 @@ export function Sidebar() {
             onClick={toggleSidebarCollapsed}
             title="사이드바 접기"
             aria-label="사이드바 접기"
+            aria-expanded={true}
             className="flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700"
           >
-            <PanelLeftClose className="h-3.5 w-3.5" />
+            <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -284,6 +343,8 @@ export function Sidebar() {
                       <>
                         <button
                           type="button"
+                          aria-expanded={!ws.collapsed}
+                          aria-controls={`ws-boards-${ws.id}`}
                           onClick={() =>
                             dispatch({
                               type: 'TOGGLE_WORKSPACE_COLLAPSE',
@@ -293,6 +354,7 @@ export function Sidebar() {
                           className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-bold text-slate-900"
                         >
                           <ChevronDown
+                            aria-hidden="true"
                             className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
                               ws.collapsed ? '-rotate-90' : 'rotate-0'
                             }`}
@@ -329,9 +391,11 @@ export function Sidebar() {
                   </div>
 
                   <div
+                    id={`ws-boards-${ws.id}`}
+                    inert={ws.collapsed ? true : undefined}
                     className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
                       ws.collapsed
-                        ? 'grid-rows-[0fr] opacity-0'
+                        ? 'invisible grid-rows-[0fr] opacity-0'
                         : 'mt-1 grid-rows-[1fr] opacity-100'
                     }`}
                   >
@@ -661,6 +725,7 @@ export function Sidebar() {
           </div>
         </div>
       </aside>
+        </>
       )}
 
       {/* Confirmation Dialogs */}

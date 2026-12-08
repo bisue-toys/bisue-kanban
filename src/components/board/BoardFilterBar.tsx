@@ -39,7 +39,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
   const [openDropdown, setOpenDropdown] = useState<'schedule' | 'tags' | null>(
     null,
   );
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!openDropdown) return;
@@ -105,7 +105,11 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
   const hasTagFilter = selectedTags.length > 0;
 
   return (
-    <div ref={containerRef} className="flex flex-wrap items-center gap-2">
+    <search
+      ref={containerRef}
+      aria-label="보드 카드 필터"
+      className="flex flex-wrap items-center gap-2"
+    >
       {/* 1. Search Input */}
       <div
         className={`flex h-8.5 items-center gap-1.5 rounded-lg border px-2.75 shadow-2xs transition-colors ${
@@ -139,6 +143,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
       <div className="relative">
         <button
           type="button"
+          aria-expanded={openDropdown === 'schedule'}
           onClick={() =>
             setOpenDropdown((prev) =>
               prev === 'schedule' ? null : 'schedule',
@@ -150,13 +155,19 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
               : 'border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50'
           }`}
         >
-          <Calendar className="h-3.5 w-3.5 shrink-0 opacity-75" />
+          <Calendar
+            className="h-3.5 w-3.5 shrink-0 opacity-75"
+            aria-hidden="true"
+          />
           <span>목표 일정: {currentScheduleLabel}</span>
-          <ChevronDown className="h-3.25 w-3.25 shrink-0 opacity-70" />
+          <ChevronDown
+            className="h-3.25 w-3.25 shrink-0 opacity-70"
+            aria-hidden="true"
+          />
         </button>
 
         {openDropdown === 'schedule' ? (
-          <div className="kb-popover-right absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+          <div className="kb-popover-left absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl sm:right-0 sm:left-auto sm:origin-top-right">
             <div className="mb-1 px-2 py-1 text-[11px] font-bold text-slate-500">
               목표 일정 필터
             </div>
@@ -167,6 +178,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                   <button
                     key={opt.value}
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => {
                       updateBoardFilter({ scheduleMode: opt.value });
                       if (opt.value !== 'custom_range') {
@@ -180,7 +192,9 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                     }`}
                   >
                     <span>{opt.label}</span>
-                    {selected ? <Check className="h-3.5 w-3.5" /> : null}
+                    {selected ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : null}
                   </button>
                 );
               })}
@@ -222,6 +236,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
       <div className="relative">
         <button
           type="button"
+          aria-expanded={openDropdown === 'tags'}
           onClick={() =>
             setOpenDropdown((prev) => (prev === 'tags' ? null : 'tags'))
           }
@@ -231,13 +246,19 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
               : 'border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50'
           }`}
         >
-          <TagIcon className="h-3.5 w-3.5 shrink-0 opacity-75" />
+          <TagIcon
+            className="h-3.5 w-3.5 shrink-0 opacity-75"
+            aria-hidden="true"
+          />
           <span className="max-w-44 truncate">{tagSummaryText}</span>
-          <ChevronDown className="h-3.25 w-3.25 shrink-0 opacity-70" />
+          <ChevronDown
+            className="h-3.25 w-3.25 shrink-0 opacity-70"
+            aria-hidden="true"
+          />
         </button>
 
         {openDropdown === 'tags' ? (
-          <div className="kb-popover-right absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <div className="kb-popover-left absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl sm:right-0 sm:left-auto sm:origin-top-right">
             <div className="mb-2.5 flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="text-xs font-bold text-slate-900">
                 태그 다중 선택
@@ -253,6 +274,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                 >
                   <button
                     type="button"
+                    aria-pressed={boardFilter.tagMatchMode === 'OR'}
                     onClick={() => setTagMatchMode('OR')}
                     className={`rounded px-2 py-0.5 transition-colors ${
                       boardFilter.tagMatchMode === 'OR'
@@ -264,6 +286,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={boardFilter.tagMatchMode === 'AND'}
                     onClick={() => setTagMatchMode('AND')}
                     className={`rounded px-2 py-0.5 transition-colors ${
                       boardFilter.tagMatchMode === 'AND'
@@ -289,6 +312,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                     <button
                       key={tag.id}
                       type="button"
+                      aria-pressed={checked}
                       onClick={() => toggleTagSelection(tag.id)}
                       className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors ${
                         checked ? 'bg-slate-50' : 'hover:bg-slate-50'
@@ -296,9 +320,15 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                     >
                       <span className="flex items-center gap-2">
                         {checked ? (
-                          <CheckSquare className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                          <CheckSquare
+                            className="h-3.5 w-3.5 shrink-0 text-indigo-600"
+                            aria-hidden="true"
+                          />
                         ) : (
-                          <Square className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                          <Square
+                            className="h-3.5 w-3.5 shrink-0 text-slate-400"
+                            aria-hidden="true"
+                          />
                         )}
                         <TagBadge tag={tag} />
                       </span>
@@ -335,10 +365,10 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
           onClick={resetBoardFilter}
           className="inline-flex h-8.5 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11.5px] font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
         >
-          <RotateCcw className="h-3 w-3" />
+          <RotateCcw className="h-3 w-3" aria-hidden="true" />
           <span>초기화</span>
         </button>
       ) : null}
-    </div>
+    </search>
   );
 }

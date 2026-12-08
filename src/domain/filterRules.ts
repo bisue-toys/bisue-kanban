@@ -52,7 +52,7 @@ export function formatScheduleDisplay(schedule: TargetSchedule): string {
   return `${formatDotDate(normalized.startDate)} ~ ${formatDotDate(normalized.endDate)}`;
 }
 
-function getScheduleBounds(schedule: TargetSchedule): {
+export function getScheduleBounds(schedule: TargetSchedule): {
   readonly start: string;
   readonly end: string;
 } {

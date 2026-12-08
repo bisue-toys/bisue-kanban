@@ -6,8 +6,11 @@ import {
 } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar, CheckSquare } from 'lucide-react';
-import { formatScheduleDisplay } from '../../domain/filterRules';
+import { AlertCircle, Calendar, CheckSquare } from 'lucide-react';
+import {
+  formatScheduleDisplay,
+  getScheduleBounds,
+} from '../../domain/filterRules';
 import type { Card, Line, Tag } from '../../domain/types';
 import { InlineTextInput } from '../ui/InlineTextInput';
 import { TagBadge } from '../ui/TagBadge';
@@ -33,6 +36,8 @@ export interface KanbanCardProps {
   readonly tagMap: ReadonlyMap<string, Tag>;
   readonly compactView: boolean;
   readonly onClick: (cardId: string) => void;
+  readonly todayIso?: string;
+  readonly isCompletedLine?: boolean;
   readonly actions?: KanbanCardActions;
   readonly isOverlay?: boolean;
   readonly dataTour?: string;
@@ -43,6 +48,8 @@ export function KanbanCard({
   tagMap,
   compactView,
   onClick,
+  todayIso,
+  isCompletedLine = false,
   actions,
   isOverlay = false,
   dataTour,
@@ -82,6 +89,21 @@ export function KanbanCard({
   const hasChecklist = card.checklistGroups.length > 0;
   const hasSchedule = card.targetSchedule !== null;
   const showMetaSection = !compactView && (hasChecklist || hasSchedule);
+
+  const scheduleEndIso = card.targetSchedule
+    ? getScheduleBounds(card.targetSchedule).end
+    : null;
+  const isScheduleOverdue =
+    Boolean(todayIso) &&
+    !isCompletedLine &&
+    scheduleEndIso !== null &&
+    scheduleEndIso < todayIso!;
+  const isScheduleDueToday =
+    Boolean(todayIso) &&
+    !isCompletedLine &&
+    !isScheduleOverdue &&
+    scheduleEndIso !== null &&
+    scheduleEndIso === todayIso!;
 
   const handleCardPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (isOverlay || isRenamingInline || !actions) return;
@@ -200,18 +222,24 @@ export function KanbanCard({
                       return (
                         <span
                           key={group.id}
-                          title={`${group.title} (${completed} / ${total})`}
                           className={`group/cl relative inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
                             isAllDone
                               ? 'border-green-200 bg-green-50 text-green-700'
                               : 'border-slate-200 bg-slate-50 text-slate-600'
                           }`}
                         >
-                          <CheckSquare className="h-3 w-3 shrink-0" />
+                          <CheckSquare
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">{group.title}: </span>
                           <span>
                             {completed} / {total}
                           </span>
-                          <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 max-w-56 truncate rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100"
+                          >
                             {group.title} ({completed} / {total})
                           </span>
                         </span>
@@ -221,8 +249,35 @@ export function KanbanCard({
                 ) : null}
 
                 {card.targetSchedule ? (
-                  <div className="inline-flex items-center gap-1.25 text-[11.5px] font-medium text-slate-500">
-                    <Calendar className="h-3.25 w-3.25 shrink-0 text-slate-400" />
+                  <div
+                    className={`inline-flex items-center gap-1.25 text-[11.5px] ${
+                      isScheduleOverdue
+                        ? 'font-semibold text-red-600'
+                        : isScheduleDueToday
+                          ? 'font-semibold text-amber-700'
+                          : 'font-medium text-slate-500'
+                    }`}
+                  >
+                    {isScheduleOverdue ? (
+                      <AlertCircle
+                        className="h-3.25 w-3.25 shrink-0 text-red-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Calendar
+                        className={`h-3.25 w-3.25 shrink-0 ${
+                          isScheduleDueToday
+                            ? 'text-amber-600'
+                            : 'text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {isScheduleOverdue ? (
+                      <span className="sr-only">기한 지남: </span>
+                    ) : isScheduleDueToday ? (
+                      <span className="sr-only">오늘 마감: </span>
+                    ) : null}
                     <span>{formatScheduleDisplay(card.targetSchedule)}</span>
                   </div>
                 ) : null}

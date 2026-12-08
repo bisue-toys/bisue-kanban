@@ -98,6 +98,10 @@ function readCurrentWindowHash(): string {
   return typeof window !== 'undefined' ? window.location.hash : '';
 }
 
+function isNarrowScreenViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < 768;
+}
+
 function syncBrowserHash(route: AppRouteState, mode: 'push' | 'replace'): void {
   if (typeof window === 'undefined') return;
   const targetHash = buildHashFromRoute(route);
@@ -131,7 +135,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     initialParsed.hasExplicitRoute ? initialParsed.route.cardId : null,
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    Boolean(initialPrefs.sidebarCollapsed),
+    () => initialPrefs.sidebarCollapsed ?? isNarrowScreenViewport(),
   );
   const [boardFilter, setBoardFilter] =
     useState<BoardFilterState>(DEFAULT_BOARD_FILTER);
@@ -465,6 +469,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         setActiveView('board');
         setBoardFilter(DEFAULT_BOARD_FILTER);
         setTempExemptIds(new Set());
+        if (!isTutorialOpenRef.current && isNarrowScreenViewport()) {
+          setSidebarCollapsed(true);
+        }
       },
       {
         skip: isTutorialOpenRef.current,
@@ -479,6 +486,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         nextHistoryModeRef.current = 'push';
         setActiveCardId(null);
         setActiveView('tags');
+        if (!isTutorialOpenRef.current && isNarrowScreenViewport()) {
+          setSidebarCollapsed(true);
+        }
       },
       {
         skip: isTutorialOpenRef.current,
@@ -546,6 +556,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setSidebarCollapsed(false);
   }, []);
 
+  const collapseSidebar = useCallback(() => {
+    setSidebarCollapsed(true);
+  }, []);
+
   const startTutorial = useCallback(() => {
     setIsInitialSetupOpen(false);
     setIsTutorialOpen(true);
@@ -557,6 +571,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setIsTutorialOpen(false);
     setActiveCardId(null);
     setActiveView('board');
+    if (isNarrowScreenViewport()) {
+      setSidebarCollapsed(true);
+    }
 
     if (
       shouldAutoOpenInitialSetup({
@@ -717,7 +734,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
     nextHistoryModeRef.current = 'replace';
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
-    setSidebarCollapsed(false);
+    setSidebarCollapsed(isNarrowScreenViewport());
     setBoardFilter(DEFAULT_BOARD_FILTER);
     setTempExemptIds(new Set());
     setActiveCardId(null);
@@ -755,6 +772,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
     nextHistoryModeRef.current = 'replace';
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
+    setSidebarCollapsed(isNarrowScreenViewport());
     setBoardFilter(DEFAULT_BOARD_FILTER);
     setTempExemptIds(new Set());
     setActiveCardId(null);
@@ -857,6 +875,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       closeCardModal,
       toggleSidebarCollapsed,
       ensureSidebarExpanded,
+      collapseSidebar,
       startTutorial,
       dismissTutorial,
       openInitialSetup,
@@ -895,6 +914,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       closeCardModal,
       toggleSidebarCollapsed,
       ensureSidebarExpanded,
+      collapseSidebar,
       startTutorial,
       dismissTutorial,
       openInitialSetup,

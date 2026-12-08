@@ -267,9 +267,10 @@ export function TagManagementView() {
               }}
               className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
             />
-            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700">
+            <div className="inline-flex items-center gap-1.25 rounded-md border border-slate-200 bg-white px-2 py-0.75">
               <input
                 type="color"
+                aria-label="태그 색상 선택기"
                 value={normalizeHexColor(editingDraft.color) ?? '#2563EB'}
                 onChange={(e) =>
                   setEditingDraft({
@@ -278,10 +279,33 @@ export function TagManagementView() {
                     error: null,
                   })
                 }
-                className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                className="h-4 w-4 shrink-0 cursor-pointer border-0 bg-transparent p-0"
               />
-              <span>{editingDraft.color}</span>
-            </label>
+              <input
+                type="text"
+                aria-label="태그 색상 HEX 코드"
+                value={editingDraft.color}
+                maxLength={7}
+                placeholder="#2563EB"
+                onChange={(e) =>
+                  setEditingDraft({
+                    ...editingDraft,
+                    color: e.target.value.toUpperCase(),
+                    error: null,
+                  })
+                }
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveEdit(tag);
+                  } else if (e.key === 'Escape') {
+                    setEditingDraft(null);
+                  }
+                }}
+                className="w-16 bg-transparent font-mono text-[11px] font-semibold text-slate-700 uppercase focus:outline-none"
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -500,15 +524,30 @@ export function TagManagementView() {
                 })}
               </div>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+              <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.25 py-1 focus-within:border-indigo-500 focus-within:bg-white">
                 <input
                   type="color"
+                  aria-label="새 태그 색상 선택기"
                   value={normalizeHexColor(newTagColor) ?? '#2563EB'}
-                  onChange={(e) => setNewTagColor(e.target.value.toUpperCase())}
-                  className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                  onChange={(e) => {
+                    setNewTagColor(e.target.value.toUpperCase());
+                    setCreateError(null);
+                  }}
+                  className="h-4 w-4 shrink-0 cursor-pointer border-0 bg-transparent p-0"
                 />
-                <span>{newTagColor}</span>
-              </label>
+                <input
+                  type="text"
+                  aria-label="새 태그 색상 HEX 코드"
+                  value={newTagColor}
+                  maxLength={7}
+                  placeholder="#2563EB"
+                  onChange={(e) => {
+                    setNewTagColor(e.target.value.toUpperCase());
+                    setCreateError(null);
+                  }}
+                  className="w-16 bg-transparent font-mono text-[11px] font-semibold text-slate-700 uppercase focus:outline-none"
+                />
+              </div>
 
               {newTagName.trim() ? (
                 <TagBadge
@@ -531,7 +570,9 @@ export function TagManagementView() {
           </div>
 
           {createError ? (
-            <p className="text-xs font-medium text-red-600">{createError}</p>
+            <p role="alert" className="text-xs font-medium text-red-600">
+              {createError}
+            </p>
           ) : null}
         </form>
 

@@ -439,6 +439,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                     totalCardCount={totalCountByLineId.get(line.id) ?? 0}
                     isFilterActive={filterActive}
                     compactView={board.compactView}
+                    todayIso={todayIso}
                     tagMap={tagMap}
                     cardActions={cardActions}
                     onCreateCardAtTop={(lineId, title) => {
@@ -494,6 +495,12 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                   card={activeDragCard}
                   tagMap={tagMap}
                   compactView={board.compactView}
+                  todayIso={todayIso}
+                  isCompletedLine={/완료|done|complete/i.test(
+                    boardLines
+                      .find((l) => l.id === activeDragCard.lineId)
+                      ?.title.trim() ?? '',
+                  )}
                   onClick={() => undefined}
                   isOverlay
                 />

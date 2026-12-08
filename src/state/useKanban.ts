@@ -43,6 +43,7 @@ export interface KanbanContextValue {
   readonly closeCardModal: () => void;
   readonly toggleSidebarCollapsed: () => void;
   readonly ensureSidebarExpanded: () => void;
+  readonly collapseSidebar: () => void;
   readonly startTutorial: () => void;
   readonly dismissTutorial: () => void;
   readonly openInitialSetup: () => void;

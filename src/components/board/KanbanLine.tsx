@@ -24,6 +24,7 @@ export interface KanbanLineProps {
   readonly totalCardCount: number;
   readonly isFilterActive: boolean;
   readonly compactView: boolean;
+  readonly todayIso: string;
   readonly tagMap: ReadonlyMap<string, Tag>;
   readonly cardActions: KanbanCardActions;
   readonly onCreateCardAtTop: (lineId: string, title: string) => void;
@@ -40,6 +41,7 @@ export function KanbanLine({
   totalCardCount,
   isFilterActive,
   compactView,
+  todayIso,
   tagMap,
   cardActions,
   onCreateCardAtTop,
@@ -52,7 +54,9 @@ export function KanbanLine({
   const [isCreatingCard, setIsCreatingCard] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const isCompletedLine = /완료|done|complete/i.test(line.title.trim());
 
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -154,12 +158,13 @@ export function KanbanLine({
             <div ref={menuRef} className="relative">
               <button
                 type="button"
+                aria-expanded={isMenuOpen}
                 onClick={() => setIsMenuOpen((prev) => !prev)}
                 title="라인 메뉴"
                 aria-label={`${line.title} 라인 메뉴`}
                 className="flex h-6.5 w-6.5 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:bg-slate-50"
               >
-                <MoreHorizontal className="h-3.5 w-3.5" />
+                <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
               {isMenuOpen ? (
@@ -180,7 +185,7 @@ export function KanbanLine({
                     disabled={totalCardCount === 0}
                     onClick={() => {
                       setIsMenuOpen(false);
-                      onArchiveLineCards(line.id);
+                      setConfirmArchiveOpen(true);
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
                   >
@@ -248,6 +253,8 @@ export function KanbanLine({
                 card={card}
                 tagMap={tagMap}
                 compactView={compactView}
+                todayIso={todayIso}
+                isCompletedLine={isCompletedLine}
                 onClick={onOpenCard}
                 actions={cardActions}
                 dataTour={
@@ -264,6 +271,23 @@ export function KanbanLine({
           ) : null}
         </div>
       </section>
+
+      <ConfirmDialog
+        open={confirmArchiveOpen}
+        title="라인 카드 일괄 보관"
+        description={
+          isFilterActive && visibleCards.length < totalCardCount
+            ? `"${line.title}" 라인의 전체 카드 ${totalCardCount}개(현재 필터로 숨겨진 카드 ${totalCardCount - visibleCards.length}개 포함)를 모두 보관함으로 이동하시겠습니까? 보관함에서 언제든 다시 복원할 수 있습니다.`
+            : `"${line.title}" 라인의 카드 ${totalCardCount}개를 모두 보관함으로 이동하시겠습니까? 보관함에서 언제든 다시 복원할 수 있습니다.`
+        }
+        confirmLabel="모두 보관"
+        variant="primary"
+        onCancel={() => setConfirmArchiveOpen(false)}
+        onConfirm={() => {
+          onArchiveLineCards(line.id);
+          setConfirmArchiveOpen(false);
+        }}
+      />
 
       <ConfirmDialog
         open={confirmDeleteOpen}

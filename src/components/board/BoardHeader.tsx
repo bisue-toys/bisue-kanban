@@ -78,24 +78,24 @@ export function BoardHeader({
         <button
           type="button"
           onClick={onOpenArchive}
-          aria-label={`보관함 열기 (보관된 카드 ${archivedCount}개)`}
+          aria-label={
+            archivedCount > 0
+              ? `보관함 (보관된 카드 ${archivedCount}개)`
+              : '보관함'
+          }
           className={`inline-flex h-8.5 items-center gap-1.5 rounded-lg border px-2.75 text-xs shadow-2xs transition-colors ${
             archivedCount > 0
               ? 'border-indigo-200 bg-indigo-50/70 font-semibold text-indigo-800 hover:bg-indigo-100/80'
               : 'border-slate-200 bg-white font-medium text-slate-600 hover:bg-slate-50'
           }`}
         >
-          <Archive className="h-3.5 w-3.5 shrink-0 opacity-80" />
+          <Archive className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
           <span>보관함</span>
-          <span
-            className={`rounded-full px-1.5 py-0.25 text-[10.5px] font-bold ${
-              archivedCount > 0
-                ? 'bg-indigo-600 text-white'
-                : 'bg-slate-100 text-slate-500'
-            }`}
-          >
-            {archivedCount}
-          </span>
+          {archivedCount > 0 ? (
+            <span className="rounded-full bg-indigo-600 px-1.5 py-0.25 text-[10.5px] font-bold text-white">
+              {archivedCount}
+            </span>
+          ) : null}
         </button>
         <SwitchToggle
           label="간략화 보기"

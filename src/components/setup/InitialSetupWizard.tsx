@@ -301,7 +301,11 @@ export function InitialSetupWizard() {
       setCustomTagError('추가할 태그 이름을 입력해 주세요.');
       return;
     }
-    const normalizedColor = normalizeHexColor(customTagColor) ?? '#2563EB';
+    const normalizedColor = normalizeHexColor(customTagColor);
+    if (!normalizedColor) {
+      setCustomTagError('올바른 #HEX 색상 코드(예: #2563EB)를 입력해 주세요.');
+      return;
+    }
     const isDup = selectedTags.some(
       (t) => t.name.trim().toLowerCase() === trimmed.toLowerCase(),
     );
@@ -972,18 +976,38 @@ export function InitialSetupWizard() {
                         }`}
                       />
                     ))}
-                    <label htmlFor={customTagColorId} className="sr-only">
-                      직접 색상 선택
-                    </label>
-                    <input
-                      id={customTagColorId}
-                      name="customTagColor"
-                      type="color"
-                      value={customTagColor}
-                      onChange={(e) => setCustomTagColor(e.target.value)}
-                      title="직접 색상 선택 (#HEX)"
-                      className="h-6 w-6 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
-                    />
+                    <div className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 focus-within:border-indigo-500">
+                      <label htmlFor={customTagColorId} className="sr-only">
+                        직접 색상 선택
+                      </label>
+                      <input
+                        id={customTagColorId}
+                        name="customTagColor"
+                        type="color"
+                        value={normalizeHexColor(customTagColor) ?? '#2563EB'}
+                        onChange={(e) => {
+                          setCustomTagColor(e.target.value.toUpperCase());
+                          if (customTagError) setCustomTagError(null);
+                        }}
+                        title="직접 색상 선택 (#HEX)"
+                        className="h-4.5 w-4.5 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                      />
+                      <input
+                        type="text"
+                        aria-label="새 태그 색상 HEX 코드"
+                        value={customTagColor}
+                        maxLength={7}
+                        placeholder="#2563EB"
+                        onChange={(e) => {
+                          setCustomTagColor(e.target.value.toUpperCase());
+                          if (customTagError) setCustomTagError(null);
+                        }}
+                        onKeyDown={(e) =>
+                          handleImeSafeEnter(e, handleAddCustomTag)
+                        }
+                        className="w-15 bg-transparent font-mono text-[11px] font-semibold text-slate-700 uppercase focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <button
