@@ -10,7 +10,7 @@ import {
   hasDuplicateTagNameInOverlappingScope,
   normalizeHexColor,
 } from '../domain/tagRules';
-import { stripBase64ImagesFromMarkdown } from '../infrastructure/htmlSanitizer';
+import { stripBase64ImagesFromMarkdown } from '../domain/markdownPolicy';
 import {
   isCardArchived,
   type Board,
