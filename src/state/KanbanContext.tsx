@@ -13,7 +13,16 @@ import {
   isBoardFilterActive,
 } from '../domain/filterRules';
 import { createId } from '../domain/id';
-import { createInitialKanbanData } from '../domain/seed';
+import {
+  hasCompletedInitialSetup,
+  markInitialSetupCompleted,
+  resetInitialSetupCompletion,
+  type InitialSetupPayload,
+} from '../domain/initialSetup';
+import {
+  createInitialKanbanData,
+  createTutorialPreviewKanbanData,
+} from '../domain/seed';
 import {
   hasCompletedTutorial,
   markTutorialCompleted,
@@ -126,6 +135,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     () => new Set(),
   );
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
+  const [isInitialSetupOpen, setIsInitialSetupOpen] = useState<boolean>(false);
   const [localFileSync, setLocalFileSync] = useState<LocalFileSyncState>(() => ({
     status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
     fileName: null,
@@ -135,8 +145,14 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const isRemoteReloadRef = useRef(false);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
+  const exposedData = useMemo(
+    () => (isTutorialOpen ? createTutorialPreviewKanbanData(data) : data),
+    [data, isTutorialOpen],
+  );
   const dataRef = useRef<KanbanData>(data);
   dataRef.current = data;
+  const exposedDataRef = useRef<KanbanData>(exposedData);
+  exposedDataRef.current = exposedData;
 
   const activeFileHandleRef = useRef<SyncFileHandle | null>(null);
   const isFileSyncGrantedRef = useRef<boolean>(false);
@@ -239,6 +255,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
       if (!hasCompletedTutorial() && !isDeepLinkedModalOrTags) {
         setIsTutorialOpen(true);
+      } else if (
+        !hasCompletedInitialSetup() &&
+        actualData.cards.length === 0 &&
+        actualData.tags.length === 0 &&
+        !isDeepLinkedModalOrTags
+      ) {
+        setIsInitialSetupOpen(true);
       }
 
       if (isLocalFileSyncSupported()) {
@@ -344,21 +367,22 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const resolvedActiveCard = useMemo(() => {
     if (!activeCardId) return null;
     return (
-      data.cards.find((c) => c.id === activeCardId && !isCardArchived(c)) ??
-      null
+      exposedData.cards.find(
+        (c) => c.id === activeCardId && !isCardArchived(c),
+      ) ?? null
     );
-  }, [activeCardId, data.cards]);
+  }, [activeCardId, exposedData.cards]);
 
   const activeBoardId = useMemo(() => {
     if (resolvedActiveCard) {
       return resolvedActiveCard.boardId;
     }
-    return pickValidBoardId(data, preferredBoardId);
-  }, [data, preferredBoardId, resolvedActiveCard]);
+    return pickValidBoardId(exposedData, preferredBoardId);
+  }, [exposedData, preferredBoardId, resolvedActiveCard]);
 
   const activeBoard = useMemo(
-    () => data.boards.find((b) => b.id === activeBoardId) ?? null,
-    [data.boards, activeBoardId],
+    () => exposedData.boards.find((b) => b.id === activeBoardId) ?? null,
+    [exposedData.boards, activeBoardId],
   );
 
   const resolvedActiveCardId = resolvedActiveCard?.id ?? null;
@@ -454,7 +478,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const openCardModal = useCallback(
     (cardId: string) => {
-      const targetCard = dataRef.current.cards.find((c) => c.id === cardId);
+      const targetCard = exposedDataRef.current.cards.find(
+        (c) => c.id === cardId,
+      );
       nextHistoryModeRef.current = 'push';
       if (targetCard) {
         setPreferredBoardId(targetCard.boardId);
@@ -481,6 +507,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const startTutorial = useCallback(() => {
+    setIsInitialSetupOpen(false);
     setIsTutorialOpen(true);
   }, []);
 
@@ -490,7 +517,52 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setIsTutorialOpen(false);
     setActiveCardId(null);
     setActiveView('board');
+
+    if (!hasCompletedInitialSetup()) {
+      setIsInitialSetupOpen(true);
+    }
   }, []);
+
+  const openInitialSetup = useCallback(() => {
+    setIsTutorialOpen(false);
+    setActiveCardId(null);
+    setIsInitialSetupOpen(true);
+  }, []);
+
+  const dismissInitialSetup = useCallback(() => {
+    markInitialSetupCompleted();
+    setIsInitialSetupOpen(false);
+  }, []);
+
+  const completeInitialSetup = useCallback(
+    (payload: Omit<InitialSetupPayload, 'createdBoardId'>) => {
+      const cur = dataRef.current;
+      const isPristineSingleBoard =
+        cur.cards.length === 0 &&
+        cur.workspaces.length === 1 &&
+        cur.boards.length === 1;
+      const targetBoardId = isPristineSingleBoard
+        ? cur.boards[0]!.id
+        : createId('bd');
+
+      rawDispatch({
+        type: 'APPLY_INITIAL_SETUP',
+        payload: {
+          ...payload,
+          createdBoardId: targetBoardId,
+        },
+      });
+      markInitialSetupCompleted();
+      setIsInitialSetupOpen(false);
+      nextHistoryModeRef.current = 'replace';
+      setPreferredBoardId(targetBoardId);
+      setActiveCardId(null);
+      setActiveView('board');
+      setBoardFilter(DEFAULT_BOARD_FILTER);
+      setTempExemptIds(new Set());
+    },
+    [],
+  );
 
   const connectLocalSyncFile = useCallback(async () => {
     if (!isLocalFileSyncSupported()) return;
@@ -594,6 +666,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       // Ignore storage restriction
     }
     resetTutorialCompletion();
+    resetInitialSetupCompletion();
 
     const freshSeed = createInitialKanbanData();
     const initialBoardId = freshSeed.boards[0]?.id ?? null;
@@ -606,6 +679,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setActiveCardId(null);
     setActiveView('board');
     setPreferredBoardId(initialBoardId);
+    setIsInitialSetupOpen(false);
     setIsTutorialOpen(true);
   }, []);
 
@@ -671,7 +745,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const value = useMemo<KanbanContextValue>(
     () => ({
-      data,
+      data: exposedData,
       isHydrated,
       activeView,
       activeBoardId,
@@ -681,6 +755,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       boardFilter,
       tempExemptCardIds: tempExemptIds,
       isTutorialOpen,
+      isInitialSetupOpen,
       localFileSync,
       dispatch,
       selectBoard,
@@ -692,6 +767,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       ensureSidebarExpanded,
       startTutorial,
       dismissTutorial,
+      openInitialSetup,
+      dismissInitialSetup,
+      completeInitialSetup,
       resetAllSiteData,
       updateBoardFilter,
       resetBoardFilter,
@@ -702,7 +780,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       disconnectLocalSyncFile,
     }),
     [
-      data,
+      exposedData,
       isHydrated,
       activeView,
       activeBoardId,
@@ -712,6 +790,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       boardFilter,
       tempExemptIds,
       isTutorialOpen,
+      isInitialSetupOpen,
       localFileSync,
       dispatch,
       selectBoard,
@@ -723,6 +802,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       ensureSidebarExpanded,
       startTutorial,
       dismissTutorial,
+      openInitialSetup,
+      dismissInitialSetup,
+      completeInitialSetup,
       resetAllSiteData,
       updateBoardFilter,
       resetBoardFilter,

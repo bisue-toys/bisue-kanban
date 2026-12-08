@@ -1,16 +1,21 @@
 import { normalizeTargetSchedule } from '../domain/filterRules';
 import { createId } from '../domain/id';
+import type { InitialSetupPayload } from '../domain/initialSetup';
+import { stripBase64ImagesFromMarkdown } from '../domain/markdownPolicy';
 import {
   moveOrReorderCard,
   reorderBoardLines,
   sortByOrder,
 } from '../domain/orderRules';
-import { createDefaultLinesForBoard } from '../domain/seed';
+import {
+  createDefaultLinesForBoard,
+  DEFAULT_LINE_TITLES,
+} from '../domain/seed';
 import {
   hasDuplicateTagNameInOverlappingScope,
+  isTagApplicableToBoard,
   normalizeHexColor,
 } from '../domain/tagRules';
-import { stripBase64ImagesFromMarkdown } from '../domain/markdownPolicy';
 import {
   isCardArchived,
   type Board,
@@ -157,7 +162,11 @@ export type KanbanAction =
       readonly name: string;
       readonly color: string;
     }
-  | { readonly type: 'DELETE_TAG'; readonly tagId: string };
+  | { readonly type: 'DELETE_TAG'; readonly tagId: string }
+  | {
+      readonly type: 'APPLY_INITIAL_SETUP';
+      readonly payload: InitialSetupPayload;
+    };
 
 export function kanbanReducer(
   state: KanbanData,
@@ -912,5 +921,184 @@ export function kanbanReducer(
             : card,
         ),
       };
+
+    case 'APPLY_INITIAL_SETUP': {
+      const { payload } = action;
+      const wsName = payload.workspaceName.trim() || '내 워크스페이스';
+      const bdName = payload.boardName.trim() || '기본 칸반 보드';
+      const rawLineTitles = payload.lineTitles
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0);
+      const lineTitles =
+        rawLineTitles.length > 0 ? rawLineTitles : [...DEFAULT_LINE_TITLES];
+
+      const isPristineSingleBoard =
+        state.cards.length === 0 &&
+        state.workspaces.length === 1 &&
+        state.boards.length === 1;
+
+      let nextWorkspaces = [...state.workspaces];
+      let nextBoards = [...state.boards];
+      let nextLines = [...state.lines];
+      let resolvedWorkspaceId: string;
+      let resolvedBoardId: string;
+      let createdLinesForBoard: Line[];
+
+      if (isPristineSingleBoard) {
+        const starterWs = state.workspaces[0]!;
+        const starterBoard = state.boards[0]!;
+        resolvedWorkspaceId = starterWs.id;
+        resolvedBoardId = starterBoard.id;
+
+        nextWorkspaces = [
+          {
+            ...starterWs,
+            name: wsName,
+            collapsed: false,
+          },
+        ];
+        nextBoards = [
+          {
+            ...starterBoard,
+            name: bdName,
+          },
+        ];
+        createdLinesForBoard = lineTitles.map((title, idx) => ({
+          id: createId('ln'),
+          boardId: resolvedBoardId,
+          title,
+          order: idx,
+        }));
+        nextLines = [
+          ...state.lines.filter((l) => l.boardId !== resolvedBoardId),
+          ...createdLinesForBoard,
+        ];
+      } else {
+        const matchedWs = state.workspaces.find(
+          (ws) => ws.name.trim().toLowerCase() === wsName.toLowerCase(),
+        );
+        if (matchedWs) {
+          resolvedWorkspaceId = matchedWs.id;
+          nextWorkspaces = state.workspaces.map((ws) =>
+            ws.id === matchedWs.id ? { ...ws, collapsed: false } : ws,
+          );
+        } else {
+          resolvedWorkspaceId = createId('ws');
+          nextWorkspaces = [
+            ...state.workspaces,
+            {
+              id: resolvedWorkspaceId,
+              name: wsName,
+              collapsed: false,
+              order: state.workspaces.length,
+              createdAt: nowIso,
+            },
+          ];
+        }
+
+        resolvedBoardId = payload.createdBoardId ?? createId('bd');
+        const siblingCount = nextBoards.filter(
+          (b) => b.workspaceId === resolvedWorkspaceId,
+        ).length;
+        nextBoards = [
+          ...nextBoards,
+          {
+            id: resolvedBoardId,
+            workspaceId: resolvedWorkspaceId,
+            name: bdName,
+            compactView: false,
+            order: siblingCount,
+            createdAt: nowIso,
+          },
+        ];
+        createdLinesForBoard = lineTitles.map((title, idx) => ({
+          id: createId('ln'),
+          boardId: resolvedBoardId,
+          title,
+          order: idx,
+        }));
+        nextLines = [...nextLines, ...createdLinesForBoard];
+      }
+
+      const nextTags = [...state.tags];
+      const tagIdByDraftKey = new Map<string, string>();
+
+      for (const draft of payload.tags) {
+        const name = draft.name.trim();
+        const color = normalizeHexColor(draft.color);
+        if (!name || !color) continue;
+
+        const scope: TagScope =
+          draft.scopeType === 'global'
+            ? { type: 'global' }
+            : draft.scopeType === 'workspace'
+              ? { type: 'workspace', workspaceId: resolvedWorkspaceId }
+              : {
+                  type: 'board',
+                  workspaceId: resolvedWorkspaceId,
+                  boardId: resolvedBoardId,
+                };
+
+        if (hasDuplicateTagNameInOverlappingScope(nextTags, name, scope)) {
+          const existingApplicable = nextTags.find(
+            (t) =>
+              t.name.trim().toLowerCase() === name.toLowerCase() &&
+              isTagApplicableToBoard(t, resolvedWorkspaceId, resolvedBoardId),
+          );
+          if (existingApplicable) {
+            tagIdByDraftKey.set(draft.key, existingApplicable.id);
+          }
+          continue;
+        }
+
+        const newTag: Tag = {
+          id: createId('tg'),
+          name,
+          color,
+          scope,
+          createdAt: nowIso,
+        };
+        nextTags.push(newTag);
+        tagIdByDraftKey.set(draft.key, newTag.id);
+      }
+
+      const firstLine = createdLinesForBoard[0]!;
+      const starterCards: Card[] = payload.starterCards
+        .map((c) => ({
+          title: c.title.trim(),
+          tagKeys: c.tagKeys,
+        }))
+        .filter((c) => c.title.length > 0)
+        .map((c, idx) => {
+          const resolvedTagIds = [
+            ...new Set(
+              c.tagKeys
+                .map((k) => tagIdByDraftKey.get(k))
+                .filter((id): id is string => Boolean(id)),
+            ),
+          ];
+          return {
+            id: createId('cd'),
+            boardId: resolvedBoardId,
+            lineId: firstLine.id,
+            title: c.title,
+            contentMarkdown: '',
+            tagIds: resolvedTagIds,
+            checklistGroups: [],
+            targetSchedule: null,
+            order: idx,
+            createdAt: nowIso,
+          };
+        });
+
+      return {
+        ...state,
+        workspaces: nextWorkspaces,
+        boards: nextBoards,
+        lines: nextLines,
+        tags: nextTags,
+        cards: [...state.cards, ...starterCards],
+      };
+    }
   }
 }

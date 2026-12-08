@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialKanbanData } from './seed';
+import { createInitialKanbanData, createSampleKanbanData } from './seed';
 import {
   buildHashFromRoute,
   parseHashToRoute,
@@ -43,7 +43,7 @@ describe('urlRouter', () => {
   });
 
   it('restores exact open card modal and board when refreshing on a valid card URL', () => {
-    const data = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const data = createSampleKanbanData('2026-12-08T00:00:00Z');
     const targetCard = data.cards[0]!;
 
     const parsed = parseHashToRoute(

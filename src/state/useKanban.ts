@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { InitialSetupPayload } from '../domain/initialSetup';
 import type { Board, BoardFilterState, KanbanData } from '../domain/types';
 import type { KanbanAction } from './kanbanReducer';
 
@@ -30,6 +31,7 @@ export interface KanbanContextValue {
   readonly boardFilter: BoardFilterState;
   readonly tempExemptCardIds: ReadonlySet<string>;
   readonly isTutorialOpen: boolean;
+  readonly isInitialSetupOpen: boolean;
   readonly localFileSync: LocalFileSyncState;
   readonly dispatch: (action: KanbanAction) => void;
   readonly selectBoard: (boardId: string) => void;
@@ -41,6 +43,11 @@ export interface KanbanContextValue {
   readonly ensureSidebarExpanded: () => void;
   readonly startTutorial: () => void;
   readonly dismissTutorial: () => void;
+  readonly openInitialSetup: () => void;
+  readonly dismissInitialSetup: () => void;
+  readonly completeInitialSetup: (
+    payload: Omit<InitialSetupPayload, 'createdBoardId'>,
+  ) => void;
   readonly resetAllSiteData: () => void;
   readonly updateBoardFilter: (patch: Partial<BoardFilterState>) => void;
   readonly resetBoardFilter: () => void;

@@ -9,7 +9,16 @@ import {
   formatScheduleDisplay,
   stripMarkdownToPlainText,
 } from './filterRules';
-import { createInitialKanbanData } from './seed';
+import {
+  createInitialKanbanData,
+  createSampleKanbanData,
+  createTutorialPreviewKanbanData,
+} from './seed';
+import {
+  hasCompletedInitialSetup,
+  markInitialSetupCompleted,
+  resetInitialSetupCompletion,
+} from './initialSetup';
 import {
   computeTagBadgePalette,
   getAvailableTagsForBoard,
@@ -232,8 +241,119 @@ describe('filterRules', () => {
 });
 
 describe('kanbanReducer & backupSchema', () => {
-  it('creates boards with default 3 lines (할일, 진행중, 완료) and cascades tag deletion', () => {
+  it('seeds clean initial state with 0 dummy tags and 0 dummy cards, while providing ephemeral tutorial preview', () => {
+    const clean = createInitialKanbanData('2026-12-08T00:00:00Z');
+    expect(clean.workspaces).toHaveLength(1);
+    expect(clean.boards).toHaveLength(1);
+    expect(clean.lines.map((l) => l.title)).toEqual(['할일', '진행중', '완료']);
+    expect(clean.tags).toEqual([]);
+    expect(clean.cards).toEqual([]);
+
+    const preview = createTutorialPreviewKanbanData(clean, '2026-12-08T00:00:00Z');
+    expect(preview.cards.length).toBeGreaterThan(0);
+    expect(preview.tags.length).toBeGreaterThan(0);
+    // Original clean snapshot remains completely unpolluted
+    expect(clean.cards).toEqual([]);
+    expect(clean.tags).toEqual([]);
+  });
+
+  it('applies user-chosen initial setup in-place on pristine board and non-destructively when cards already exist', () => {
     let state = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const originalBoardId = state.boards[0]!.id;
+
+    state = kanbanReducer(state, {
+      type: 'APPLY_INITIAL_SETUP',
+      payload: {
+        workspaceName: '제품 개발팀',
+        boardName: '2026 Q4 스프린트',
+        lineTitles: ['백로그', '진행중', '검수', '완료'],
+        tags: [
+          {
+            key: 'k_urgent',
+            name: '긴급',
+            color: '#EF4444',
+            scopeType: 'global',
+          },
+          {
+            key: 'k_fe',
+            name: '프론트엔드',
+            color: '#2563EB',
+            scopeType: 'board',
+          },
+        ],
+        starterCards: [
+          {
+            key: 'sc_1',
+            title: '초기 아키텍처 세팅',
+            tagKeys: ['k_urgent', 'k_fe'],
+          },
+        ],
+      },
+    });
+
+    expect(state.workspaces).toHaveLength(1);
+    expect(state.workspaces[0]?.name).toBe('제품 개발팀');
+    expect(state.boards).toHaveLength(1);
+    expect(state.boards[0]?.id).toBe(originalBoardId);
+    expect(state.boards[0]?.name).toBe('2026 Q4 스프린트');
+    expect(
+      state.lines
+        .filter((l) => l.boardId === originalBoardId)
+        .sort((a, b) => a.order - b.order)
+        .map((l) => l.title),
+    ).toEqual(['백로그', '진행중', '검수', '완료']);
+    expect(state.tags.map((t) => t.name)).toEqual(['긴급', '프론트엔드']);
+    expect(state.cards).toHaveLength(1);
+    expect(state.cards[0]?.title).toBe('초기 아키텍처 세팅');
+    expect(state.cards[0]?.tagIds).toHaveLength(2);
+
+    // Re-running setup helper when cards already exist creates a new board without deleting existing cards
+    state = kanbanReducer(state, {
+      type: 'APPLY_INITIAL_SETUP',
+      payload: {
+        workspaceName: '제품 개발팀',
+        boardName: '운영 유지보수 보드',
+        lineTitles: ['접수', '처리중', '완료'],
+        tags: [
+          {
+            key: 'k_dup_urgent',
+            name: '긴급',
+            color: '#EF4444',
+            scopeType: 'global',
+          },
+        ],
+        starterCards: [],
+        createdBoardId: 'bd_second',
+      },
+    });
+
+    expect(state.boards).toHaveLength(2);
+    expect(state.cards).toHaveLength(1);
+    // Duplicate '긴급' global tag was reused rather than duplicated
+    expect(state.tags.filter((t) => t.name === '긴급')).toHaveLength(1);
+  });
+
+  it('persists and resets initial setup completion flag safely', () => {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    };
+
+    expect(hasCompletedInitialSetup(storage)).toBe(false);
+    markInitialSetupCompleted(storage);
+    expect(hasCompletedInitialSetup(storage)).toBe(true);
+    resetInitialSetupCompletion(storage);
+    expect(hasCompletedInitialSetup(storage)).toBe(false);
+  });
+
+  it('creates boards with default 3 lines (할일, 진행중, 완료) and cascades tag deletion', () => {
+    let state = createSampleKanbanData('2026-12-08T00:00:00Z');
     const wsId = state.workspaces[0]!.id;
 
     state = kanbanReducer(state, {
@@ -257,7 +377,7 @@ describe('kanbanReducer & backupSchema', () => {
   });
 
   it('round-trips valid backup JSON and rejects corrupted foreign keys', () => {
-    const valid = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const valid = createSampleKanbanData('2026-12-08T00:00:00Z');
     const envelope = createBackupEnvelope(valid, '2026-12-08T01:00:00Z');
     const parsed = validateAndParseBackupJson(JSON.stringify(envelope));
     expect(parsed.ok).toBe(true);
@@ -274,7 +394,7 @@ describe('kanbanReducer & backupSchema', () => {
   });
 
   it('duplicates a card right below the source with cloned checklist IDs and properties', () => {
-    let state = createInitialKanbanData('2026-12-08T00:00:00Z');
+    let state = createSampleKanbanData('2026-12-08T00:00:00Z');
     const source = state.cards.find((c) => c.checklistGroups.length > 0)!;
     expect(source).toBeDefined();
 
@@ -305,7 +425,7 @@ describe('kanbanReducer & backupSchema', () => {
   });
 
   it('archives single cards and entire lines, preserves archive on line deletion, restores, and round-trips JSON', () => {
-    let state = createInitialKanbanData('2026-12-08T00:00:00Z');
+    let state = createSampleKanbanData('2026-12-08T00:00:00Z');
     const targetCard = state.cards[0]!;
     const originLine = state.lines.find((l) => l.id === targetCard.lineId)!;
 
