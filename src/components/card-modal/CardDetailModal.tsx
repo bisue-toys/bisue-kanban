@@ -241,14 +241,15 @@ export function CardDetailModal() {
               <Check className="h-3.25 w-3.25" />
               <span>자동 저장됨</span>
             </span>
-            <button
-              type="button"
-              onClick={closeCardModal}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <X className="h-3.5 w-3.5" />
-              <span>닫기</span>
-            </button>
+            <form method="dialog">
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>닫기</span>
+              </button>
+            </form>
           </div>
         </div>
 
@@ -340,7 +341,7 @@ export function CardDetailModal() {
                   </button>
 
                   {tagDropdownOpen ? (
-                    <div className="absolute top-7 left-0 z-30 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                    <div className="kb-popover-left absolute top-7 left-0 z-30 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
                       {unattachedTags.length === 0 ? (
                         <p className="px-2 py-2.5 text-center text-[11.5px] text-slate-400">
                           선택 가능한 태그가 더 없습니다.

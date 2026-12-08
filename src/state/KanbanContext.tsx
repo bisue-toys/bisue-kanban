@@ -31,6 +31,7 @@ import {
   saveKanbanSnapshot,
 } from '../infrastructure/indexedDbRepository';
 import { createTabSyncController } from '../infrastructure/tabSync';
+import { runWithViewTransition } from '../infrastructure/viewTransition';
 import { kanbanReducer, type KanbanAction } from './kanbanReducer';
 import {
   KanbanContext,
@@ -116,6 +117,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const preferredBoardIdRef = useRef<string | null>(preferredBoardId);
   preferredBoardIdRef.current = preferredBoardId;
+
+  const isTutorialOpenRef = useRef<boolean>(isTutorialOpen);
+  isTutorialOpenRef.current = isTutorialOpen;
 
   const tabSyncRef = useRef<ReturnType<typeof createTabSyncController> | null>(
     null,
@@ -293,23 +297,47 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const selectBoard = useCallback((boardId: string) => {
-    nextHistoryModeRef.current = 'push';
-    setPreferredBoardId(boardId);
-    setActiveCardId(null);
-    setActiveView('board');
-    setBoardFilter(DEFAULT_BOARD_FILTER);
-    setTempExemptIds(new Set());
+    runWithViewTransition(
+      () => {
+        nextHistoryModeRef.current = 'push';
+        setPreferredBoardId(boardId);
+        setActiveCardId(null);
+        setActiveView('board');
+        setBoardFilter(DEFAULT_BOARD_FILTER);
+        setTempExemptIds(new Set());
+      },
+      {
+        skip: isTutorialOpenRef.current,
+        focusSelectorAfter: '[data-view-heading="true"]',
+      },
+    );
   }, []);
 
   const openTagManagement = useCallback(() => {
-    nextHistoryModeRef.current = 'push';
-    setActiveCardId(null);
-    setActiveView('tags');
+    runWithViewTransition(
+      () => {
+        nextHistoryModeRef.current = 'push';
+        setActiveCardId(null);
+        setActiveView('tags');
+      },
+      {
+        skip: isTutorialOpenRef.current,
+        focusSelectorAfter: '[data-view-heading="true"]',
+      },
+    );
   }, []);
 
   const returnToBoardView = useCallback(() => {
-    nextHistoryModeRef.current = 'push';
-    setActiveView('board');
+    runWithViewTransition(
+      () => {
+        nextHistoryModeRef.current = 'push';
+        setActiveView('board');
+      },
+      {
+        skip: isTutorialOpenRef.current,
+        focusSelectorAfter: '[data-view-heading="true"]',
+      },
+    );
   }, []);
 
   const openCardModal = useCallback(
@@ -331,7 +359,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const toggleSidebarCollapsed = useCallback(() => {
-    setSidebarCollapsed((prev) => !prev);
+    runWithViewTransition(() => {
+      setSidebarCollapsed((prev) => !prev);
+    });
   }, []);
 
   const ensureSidebarExpanded = useCallback(() => {

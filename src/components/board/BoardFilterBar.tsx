@@ -121,7 +121,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
           onChange={(e) => updateBoardFilter({ searchQuery: e.target.value })}
           placeholder="제목 / 내용 검색..."
           aria-label="카드 제목 또는 내용 검색"
-          className="w-36 bg-transparent text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:w-44 focus:outline-none"
+          className="w-36 bg-transparent text-xs font-medium text-slate-900 transition-[width] duration-200 ease-out placeholder:text-slate-400 focus:w-48 focus:outline-none"
         />
         {hasSearch ? (
           <button
@@ -156,7 +156,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
         </button>
 
         {openDropdown === 'schedule' ? (
-          <div className="absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+          <div className="kb-popover-right absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
             <div className="mb-1 px-2 py-1 text-[11px] font-bold text-slate-500">
               목표 일정 필터
             </div>
@@ -237,7 +237,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
         </button>
 
         {openDropdown === 'tags' ? (
-          <div className="absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <div className="kb-popover-right absolute top-10 right-0 z-40 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
             <div className="mb-2.5 flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="text-xs font-bold text-slate-900">
                 태그 다중 선택

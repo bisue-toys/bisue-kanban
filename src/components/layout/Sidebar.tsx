@@ -1,7 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import {
   ChevronDown,
-  ChevronRight,
   Download,
   HelpCircle,
   Kanban,
@@ -253,11 +252,11 @@ export function Sidebar() {
                           }
                           className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-bold text-slate-900"
                         >
-                          {ws.collapsed ? (
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          )}
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+                              ws.collapsed ? '-rotate-90' : 'rotate-0'
+                            }`}
+                          />
                           <span className="truncate">{ws.name}</span>
                         </button>
                         <div className="flex shrink-0 items-center gap-1 text-slate-400 opacity-80 transition-opacity group-hover:opacity-100">
@@ -289,8 +288,15 @@ export function Sidebar() {
                     )}
                   </div>
 
-                  {!ws.collapsed ? (
-                    <div className="mt-1 flex flex-col gap-0.5 pl-3">
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                      ws.collapsed
+                        ? 'grid-rows-[0fr] opacity-0'
+                        : 'mt-1 grid-rows-[1fr] opacity-100'
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div className="flex flex-col gap-0.5 pl-3">
                       {wsBoards.map((board) => {
                         const isBoardSelected =
                           activeView === 'board' && activeBoardId === board.id;
@@ -319,10 +325,10 @@ export function Sidebar() {
                         return (
                           <div
                             key={board.id}
-                            className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors ${
+                            className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] transition-all duration-150 ${
                               isBoardSelected
-                                ? 'bg-indigo-50 font-bold text-indigo-700'
-                                : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                ? 'bg-indigo-50 font-bold text-indigo-700 shadow-2xs'
+                                : 'font-medium text-slate-600 hover:translate-x-0.5 hover:bg-slate-100 hover:text-slate-900'
                             }`}
                           >
                             <button
@@ -336,7 +342,7 @@ export function Sidebar() {
                               className={`ml-1 flex shrink-0 items-center gap-0.5 transition-opacity ${
                                 isBoardSelected
                                   ? 'opacity-90'
-                                  : 'opacity-0 group-hover:opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                               }`}
                             >
                               <button
@@ -372,7 +378,7 @@ export function Sidebar() {
                       })}
 
                       {addingBoardForWsId === ws.id ? (
-                        <div className="px-1 py-1">
+                        <div className="kb-surface-enter px-1 py-1">
                           <InlineTextInput
                             placeholder="새 보드 이름..."
                             onSave={(name) => {
@@ -399,8 +405,9 @@ export function Sidebar() {
                           <span>새 보드 추가</span>
                         </button>
                       )}
+                      </div>
                     </div>
-                  ) : null}
+                  </div>
                 </div>
               );
             })}

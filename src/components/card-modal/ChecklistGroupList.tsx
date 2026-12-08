@@ -51,7 +51,7 @@ export function ChecklistGroupList({
         </div>
 
         {isAddingGroup ? (
-          <div className="rounded-xl border border-indigo-200 bg-white p-2.5 shadow-2xs">
+          <div className="kb-surface-enter rounded-xl border border-indigo-200 bg-white p-2.5 shadow-2xs">
             <InlineTextInput
               placeholder="새 체크리스트 그룹명 (예: 스펙 확인 필요)..."
               onSave={(title) => {
@@ -160,7 +160,7 @@ export function ChecklistGroupList({
               <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
                 <div
                   style={{ width: `${percent}%` }}
-                  className={`h-full transition-all duration-200 ${
+                  className={`h-full transition-all duration-300 ease-out ${
                     isAllDone ? 'bg-green-600' : 'bg-indigo-600'
                   }`}
                 />
@@ -215,14 +215,14 @@ export function ChecklistGroupList({
                           className="shrink-0 text-slate-400 hover:text-indigo-600"
                         >
                           {item.completed ? (
-                            <CheckSquare className="h-3.75 w-3.75 text-indigo-600" />
+                            <CheckSquare className="kb-check-pop h-3.75 w-3.75 text-indigo-600" />
                           ) : (
-                            <Square className="h-3.75 w-3.75" />
+                            <Square className="h-3.75 w-3.75 transition-transform hover:scale-105" />
                           )}
                         </button>
                         <span
                           onDoubleClick={() => setEditingItemKey(itemKey)}
-                          className={`min-w-0 flex-1 text-xs leading-snug ${
+                          className={`min-w-0 flex-1 text-xs leading-snug transition-colors duration-150 ${
                             item.completed
                               ? 'text-slate-400 line-through'
                               : 'font-medium text-slate-800'

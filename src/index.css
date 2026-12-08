@@ -17,23 +17,190 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+
+  /* Tactile button press & focus-visible feedback (modern-web-guidance: natural-interactions) */
+  :where(button:not(:disabled)) {
+    transition:
+      background-color 150ms ease-out,
+      border-color 150ms ease-out,
+      color 150ms ease-out,
+      box-shadow 150ms ease-out,
+      scale 140ms ease-out;
+
+    @media (prefers-reduced-motion: no-preference) {
+      &:active {
+        scale: 0.97;
+      }
+    }
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #4f46e5;
+    outline-offset: 2px;
+  }
 }
 
-/* Native <dialog> scroll containment & backdrop styling (modern-web-guidance: dialog) */
+/* Native <dialog> scroll containment & top-layer entry/exit transitions
+   (modern-web-guidance: dialog, animate-to-from-top-layer) */
 dialog:modal {
   overscroll-behavior: contain;
 }
 
-dialog::backdrop {
-  background-color: rgb(15 23 42 / 0.45);
-  backdrop-filter: blur(2px);
+dialog:not(.tutorial-dialog) {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(0.96) translateY(8px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0.1s;
+  }
+}
+
+dialog:not(.tutorial-dialog)::backdrop {
+  background-color: rgb(15 23 42 / 0);
+  backdrop-filter: blur(0px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.22s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0.1s;
+  }
+}
+
+dialog:not(.tutorial-dialog)[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+
+    @starting-style {
+      transform: scale(0.96) translateY(8px);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgb(15 23 42 / 0.45);
+    backdrop-filter: blur(2px);
+
+    @starting-style {
+      background-color: rgb(15 23 42 / 0);
+      backdrop-filter: blur(0px);
+    }
+  }
 }
 
 dialog.tutorial-dialog::backdrop {
   background-color: transparent;
   backdrop-filter: none;
+}
+
+/* Same-document View Transition tuning (modern-web-guidance: same-document-transitions, motion) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Reusable compositor-only UI reveal animations (modern-web-guidance: natural-interactions, motion) */
+@keyframes kb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kb-popover-grow {
+  from {
+    scale: 0.94;
+    translate: 0 -4px;
+  }
+  to {
+    scale: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes kb-surface-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes kb-check-pop {
+  0% {
+    scale: 0.85;
+  }
+  55% {
+    scale: 1.14;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.kb-popover-right {
+  transform-origin: top right;
+  animation: kb-fade-in 140ms ease-out both;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation:
+      kb-popover-grow 240ms linear(0, 0.55 20%, 1.04 50%, 0.99 75%, 1) both,
+      kb-fade-in 140ms ease-out both;
+  }
+}
+
+.kb-popover-left {
+  transform-origin: top left;
+  animation: kb-fade-in 140ms ease-out both;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation:
+      kb-popover-grow 240ms linear(0, 0.55 20%, 1.04 50%, 0.99 75%, 1) both,
+      kb-fade-in 140ms ease-out both;
+  }
+}
+
+.kb-surface-enter {
+  animation: kb-fade-in 160ms ease-out both;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: kb-surface-enter 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.kb-check-pop {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: kb-check-pop 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 /* Solid swatch progressive contrast enhancement (modern-web-guidance: contrast-color) */

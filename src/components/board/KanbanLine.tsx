@@ -158,7 +158,7 @@ export function KanbanLine({
               </button>
 
               {isMenuOpen ? (
-                <div className="absolute top-8 right-0 z-30 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                <div className="kb-popover-right absolute top-8 right-0 z-30 w-36 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
                   <button
                     type="button"
                     onClick={() => {
@@ -201,7 +201,7 @@ export function KanbanLine({
         {/* Cards List Body */}
         <div className="flex flex-1 flex-col gap-2.25 overflow-y-auto px-2.5 pb-2.5">
           {isCreatingCard ? (
-            <div className="flex flex-col gap-1.5 rounded-xl border-2 border-indigo-600 bg-white p-2.75 shadow-sm ring-3 ring-indigo-500/15">
+            <div className="kb-surface-enter flex flex-col gap-1.5 rounded-xl border-2 border-indigo-600 bg-white p-2.75 shadow-sm ring-3 ring-indigo-500/15">
               <InlineTextInput
                 placeholder="새 카드 제목을 입력하세요..."
                 onSave={(title) => {

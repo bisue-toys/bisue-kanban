@@ -66,14 +66,14 @@ export function KanbanCard({
           onClick(card.id);
         }
       }}
-      className={`group/card flex flex-col rounded-xl border bg-white text-left transition-shadow select-none ${
+      className={`group/card flex flex-col rounded-xl border bg-white text-left transition-[transform,box-shadow,border-color,padding] duration-180 ease-out select-none ${
         compactView ? 'gap-1.5 px-3 py-2.5' : 'gap-2 px-3.25 py-3'
       } ${
         isOverlay
-          ? 'rotate-1 border-indigo-300 shadow-xl ring-2 ring-indigo-500/20'
+          ? 'scale-[1.03] rotate-1 border-indigo-300 shadow-2xl ring-4 ring-indigo-500/15'
           : isDragging
             ? 'border-indigo-200 opacity-35 shadow-none'
-            : 'border-slate-200/90 shadow-2xs hover:border-slate-300 hover:shadow-sm'
+            : 'border-slate-200/90 shadow-2xs motion-safe:hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-md'
       }`}
     >
       {resolvedTags.length > 0 ? (
@@ -117,7 +117,7 @@ export function KanbanCard({
                     <span>
                       {completed} / {total}
                     </span>
-                    <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-opacity group-hover/cl:visible group-hover/cl:opacity-100">
+                    <span className="pointer-events-none invisible absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 rounded-md bg-slate-900 px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap text-slate-50 opacity-0 shadow-md transition-[opacity,transform] duration-150 motion-safe:translate-y-1 motion-safe:group-hover/cl:translate-y-0 group-hover/cl:visible group-hover/cl:opacity-100">
                       {group.title} ({completed} / {total})
                     </span>
                   </span>

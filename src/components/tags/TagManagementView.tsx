@@ -375,7 +375,11 @@ export function TagManagementView() {
       {/* Top Header */}
       <header className="flex min-h-14.5 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-6 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-900">
+          <h1
+            data-view-heading="true"
+            tabIndex={-1}
+            className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 outline-none"
+          >
             <TagIcon className="h-4 w-4 text-indigo-600" />
             <span>태그 관리</span>
           </h1>
@@ -396,7 +400,7 @@ export function TagManagementView() {
         ) : null}
       </header>
 
-      <section className="flex flex-1 flex-col gap-4 overflow-y-auto p-6">
+      <section className="kb-surface-enter flex flex-1 flex-col gap-4 overflow-y-auto p-6">
         {/* New Tag Creation Form */}
         <form
           data-tour="tag-create-bar"

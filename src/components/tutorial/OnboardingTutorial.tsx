@@ -253,7 +253,7 @@ export function OnboardingTutorial() {
             height: `${targetRect.height}px`,
             boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.52)',
           }}
-          className="pointer-events-none fixed rounded-xl ring-2 ring-indigo-500 transition-all duration-200"
+          className="pointer-events-none fixed rounded-xl ring-2 ring-indigo-500 transition-[top,left,width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
         />
       ) : (
         <div
@@ -270,7 +270,7 @@ export function OnboardingTutorial() {
           left: `${coachmarkPos.left}px`,
           width: `min(${CARD_WIDTH}px, calc(100vw - 2rem))`,
         }}
-        className="fixed flex flex-col gap-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl transition-all duration-200"
+        className="fixed flex flex-col gap-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl transition-[top,left] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
       >
         {/* Top Row: Step Badge + Counter + Skip/Close */}
         <div className="flex items-center justify-between gap-2">
@@ -295,31 +295,33 @@ export function OnboardingTutorial() {
           </button>
         </div>
 
-        {/* Heading & Description */}
-        <div className="flex flex-col gap-1.5">
-          <h2
-            id={titleId}
-            className="text-[15.5px] leading-snug font-bold tracking-tight text-slate-900"
-          >
-            {currentStep.title}
-          </h2>
-          <p className="text-[13px] leading-relaxed text-slate-600">
-            {currentStep.description}
-          </p>
-        </div>
-
-        {/* Tips Box */}
-        <ul className="flex flex-col gap-1.5 rounded-xl border border-slate-100 bg-slate-50/90 px-3.25 py-2.5">
-          {currentStep.tips.map((tip) => (
-            <li
-              key={tip}
-              className="flex items-start gap-2 text-xs leading-relaxed text-slate-700"
+        {/* Heading, Description & Tips (keyed for smooth step transition) */}
+        <div key={currentStep.id} className="kb-surface-enter flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <h2
+              id={titleId}
+              className="text-[15.5px] leading-snug font-bold tracking-tight text-slate-900"
             >
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" />
-              <span>{tip}</span>
-            </li>
-          ))}
-        </ul>
+              {currentStep.title}
+            </h2>
+            <p className="text-[13px] leading-relaxed text-slate-600">
+              {currentStep.description}
+            </p>
+          </div>
+
+          {/* Tips Box */}
+          <ul className="flex flex-col gap-1.5 rounded-xl border border-slate-100 bg-slate-50/90 px-3.25 py-2.5">
+            {currentStep.tips.map((tip) => (
+              <li
+                key={tip}
+                className="flex items-start gap-2 text-xs leading-relaxed text-slate-700"
+              >
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                <span>{tip}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
 
         {/* Footer: Progress Dots + Prev / Next Buttons */}
         <div className="flex items-center justify-between gap-3 pt-1">

@@ -47,7 +47,11 @@ export function BoardHeader({
           </div>
         ) : (
           <>
-            <h1 className="truncate text-base font-bold tracking-tight text-slate-900">
+            <h1
+              data-view-heading="true"
+              tabIndex={-1}
+              className="truncate text-base font-bold tracking-tight text-slate-900 outline-none"
+            >
               {board.name}
             </h1>
             <button

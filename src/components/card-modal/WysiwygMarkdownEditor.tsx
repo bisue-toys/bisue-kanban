@@ -278,7 +278,7 @@ export function WysiwygMarkdownEditor({
                 setIsLinkPopoverOpen(false);
               }
             }}
-            className="absolute top-10 left-3 z-30 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
+            className="kb-popover-left absolute top-10 left-3 z-30 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
           >
             <input
               type="url"

@@ -1,8 +1,10 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from 'react';
 
 export interface ModalDialogProps {
@@ -18,6 +20,38 @@ const supportsNativeClosedBy =
   typeof HTMLDialogElement !== 'undefined' &&
   'closedBy' in HTMLDialogElement.prototype;
 
+let cachedDisplayTransitionSupport: boolean | undefined;
+
+function canTransitionDisplay(): boolean {
+  if (cachedDisplayTransitionSupport !== undefined) {
+    return cachedDisplayTransitionSupport;
+  }
+  if (
+    typeof window === 'undefined' ||
+    !window.CSS?.supports?.('transition-behavior', 'allow-discrete') ||
+    !document.body
+  ) {
+    return false;
+  }
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  void getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  cachedDisplayTransitionSupport = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return cachedDisplayTransitionSupport;
+}
+
+function supportsTopLayerExit(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.CSS?.supports?.('overlay', 'auto')) &&
+    canTransitionDisplay()
+  );
+}
+
 export function ModalDialog({
   open,
   onClose,
@@ -28,17 +62,44 @@ export function ModalDialog({
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
+  const closingInFlightRef = useRef(false);
+
+  const animateCloseDialog = useCallback(async (dialog: HTMLDialogElement) => {
+    if (!dialog.open || closingInFlightRef.current) return;
+    closingInFlightRef.current = true;
+
+    try {
+      if (!supportsTopLayerExit()) {
+        dialog.setAttribute('data-closing', '');
+        const animations = dialog.getAnimations({ subtree: true });
+        if (animations.length > 0) {
+          await Promise.race([
+            Promise.allSettled(animations.map((anim) => anim.finished)),
+            new Promise((resolve) => setTimeout(resolve, 260)),
+          ]);
+        }
+        dialog.removeAttribute('data-closing');
+      }
+      if (dialog.open) {
+        dialog.close();
+      }
+    } finally {
+      closingInFlightRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (open && !dialog.open) {
+      dialog.removeAttribute('data-closing');
+      closingInFlightRef.current = false;
       dialog.showModal();
     } else if (!open && dialog.open) {
-      dialog.close();
+      void animateCloseDialog(dialog);
     }
-  }, [open]);
+  }, [open, animateCloseDialog]);
 
   const isPointerOutsideDialog = (
     event: ReactPointerEvent<HTMLDialogElement>,
@@ -72,9 +133,16 @@ export function ModalDialog({
       event.target === dialog &&
       isPointerOutsideDialog(event, dialog)
     ) {
-      dialog.close();
+      void animateCloseDialog(dialog);
     }
     pressedOutsideRef.current = false;
+  };
+
+  const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
+    const dialog = dialogRef.current;
+    if (!dialog || supportsTopLayerExit()) return;
+    event.preventDefault();
+    void animateCloseDialog(dialog);
   };
 
   const closedByAttr = { closedby: 'any' } as Record<string, string>;
@@ -85,10 +153,13 @@ export function ModalDialog({
       {...closedByAttr}
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
+      onCancel={handleCancel}
       onClose={() => {
         if (dialogRef.current) {
           dialogRef.current.returnValue = '';
+          dialogRef.current.removeAttribute('data-closing');
         }
+        closingInFlightRef.current = false;
         onClose();
       }}
       onPointerDown={handlePointerDown}
