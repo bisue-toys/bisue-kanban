@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import Table from '@tiptap/extension-table';
@@ -25,9 +26,15 @@ export function WysiwygMarkdownEditor({
 }: WysiwygMarkdownEditorProps) {
   const lastEmittedMdRef = useRef<string>(markdown);
   const loadedCardIdRef = useRef<string>(cardId);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
 
-  const [isLinkPopoverOpen, setIsLinkPopoverOpen] = useState(false);
+  const [activePopover, setActivePopover] = useState<'link' | 'image' | null>(
+    null,
+  );
   const [linkUrlInput, setLinkUrlInput] = useState('');
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageAltInput, setImageAltInput] = useState('');
+  const [popoverError, setPopoverError] = useState<string | null>(null);
 
   const editor = useEditor({
     extensions: [
@@ -46,6 +53,10 @@ export function WysiwygMarkdownEditor({
           rel: 'noopener noreferrer nofollow',
           target: '_blank',
         },
+      }),
+      Image.configure({
+        inline: false,
+        allowBase64: false,
       }),
       Table.configure({
         resizable: false,
@@ -75,6 +86,22 @@ export function WysiwygMarkdownEditor({
     }
   }, [cardId, markdown, editor]);
 
+  // Close link/image popovers when clicking outside the toolbar
+  useEffect(() => {
+    if (!activePopover) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        toolbarRef.current &&
+        !toolbarRef.current.contains(e.target as Node)
+      ) {
+        setActivePopover(null);
+        setPopoverError(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [activePopover]);
+
   if (!editor) {
     return (
       <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
@@ -85,6 +112,11 @@ export function WysiwygMarkdownEditor({
 
   const applyLink = () => {
     const trimmed = linkUrlInput.trim();
+    if (/^(javascript|vbscript|data):/i.test(trimmed)) {
+      setPopoverError('지원하지 않는 URL 형식입니다. https:// 주소를 입력해 주세요.');
+      return;
+    }
+
     if (!trimmed) {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
     } else if (/^(https?:\/\/|mailto:)/i.test(trimmed)) {
@@ -102,8 +134,45 @@ export function WysiwygMarkdownEditor({
         .setLink({ href: `https://${trimmed}` })
         .run();
     }
-    setIsLinkPopoverOpen(false);
+    setActivePopover(null);
     setLinkUrlInput('');
+    setPopoverError(null);
+  };
+
+  const applyExternalImage = () => {
+    const trimmedUrl = imageUrlInput.trim();
+    if (!trimmedUrl) {
+      setPopoverError('삽입할 외부 이미지 URL을 입력해 주세요.');
+      return;
+    }
+    if (/^data:/i.test(trimmedUrl)) {
+      setPopoverError(
+        '브라우저 저장소 보호를 위해 Base64 직접 삽입 대신 외부 이미지 URL(https://...)만 지원합니다.',
+      );
+      return;
+    }
+    if (/^(javascript|vbscript):/i.test(trimmedUrl)) {
+      setPopoverError('유효한 http:// 또는 https:// 이미지 URL을 입력해 주세요.');
+      return;
+    }
+
+    const normalizedSrc = /^https?:\/\//i.test(trimmedUrl)
+      ? trimmedUrl
+      : `https://${trimmedUrl}`;
+
+    editor
+      .chain()
+      .focus()
+      .setImage({
+        src: normalizedSrc,
+        alt: imageAltInput.trim() || '이미지',
+      })
+      .run();
+
+    setActivePopover(null);
+    setImageUrlInput('');
+    setImageAltInput('');
+    setPopoverError(null);
   };
 
   const toolbarBtnClass = (active: boolean) =>
@@ -114,106 +183,147 @@ export function WysiwygMarkdownEditor({
     }`;
 
   const isInTable = editor.isActive('table');
+  const isH1 = editor.isActive('heading', { level: 1 });
+  const isH2 = editor.isActive('heading', { level: 2 });
+  const isH3 = editor.isActive('heading', { level: 3 });
+  const isBold = editor.isActive('bold');
+  const isItalic = editor.isActive('italic');
+  const isStrike = editor.isActive('strike');
+  const isBullet = editor.isActive('bulletList');
+  const isOrdered = editor.isActive('orderedList');
+  const isQuote = editor.isActive('blockquote');
+  const isInlineCode = editor.isActive('code');
+  const isCodeBlock = editor.isActive('codeBlock');
+  const isLinkActive = editor.isActive('link');
 
   return (
     <div className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xs focus-within:border-indigo-400">
       {/* Formatting Toolbar */}
-      <div className="relative flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2.5 py-1">
+      <div
+        ref={toolbarRef}
+        role="toolbar"
+        aria-label="마크다운 서식 도구모음"
+        className="relative flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-slate-200 bg-slate-50 px-2.5 py-1"
+      >
         <div className="flex flex-wrap items-center gap-0.5">
           <button
             type="button"
+            aria-label="제목 1"
+            aria-pressed={isH1}
             onClick={() =>
               editor.chain().focus().toggleHeading({ level: 1 }).run()
             }
-            className={toolbarBtnClass(editor.isActive('heading', { level: 1 }))}
+            className={toolbarBtnClass(isH1)}
           >
             H1
           </button>
           <button
             type="button"
+            aria-label="제목 2"
+            aria-pressed={isH2}
             onClick={() =>
               editor.chain().focus().toggleHeading({ level: 2 }).run()
             }
-            className={toolbarBtnClass(editor.isActive('heading', { level: 2 }))}
+            className={toolbarBtnClass(isH2)}
           >
             H2
           </button>
           <button
             type="button"
+            aria-label="제목 3"
+            aria-pressed={isH3}
             onClick={() =>
               editor.chain().focus().toggleHeading({ level: 3 }).run()
             }
-            className={toolbarBtnClass(editor.isActive('heading', { level: 3 }))}
+            className={toolbarBtnClass(isH3)}
           >
             H3
           </button>
 
-          <span className="mx-1 h-4 w-px bg-slate-200" />
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-slate-200" />
 
           <button
             type="button"
+            aria-label="굵게"
+            aria-pressed={isBold}
             onClick={() => editor.chain().focus().toggleBold().run()}
-            className={`${toolbarBtnClass(editor.isActive('bold'))} font-extrabold`}
+            className={`${toolbarBtnClass(isBold)} font-extrabold`}
           >
             B
           </button>
           <button
             type="button"
+            aria-label="기울임꼴"
+            aria-pressed={isItalic}
             onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={`${toolbarBtnClass(editor.isActive('italic'))} italic`}
+            className={`${toolbarBtnClass(isItalic)} italic`}
           >
             I
           </button>
           <button
             type="button"
+            aria-label="취소선"
+            aria-pressed={isStrike}
             onClick={() => editor.chain().focus().toggleStrike().run()}
-            className={`${toolbarBtnClass(editor.isActive('strike'))} line-through`}
+            className={`${toolbarBtnClass(isStrike)} line-through`}
           >
             S
           </button>
 
-          <span className="mx-1 h-4 w-px bg-slate-200" />
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-slate-200" />
 
           <button
             type="button"
+            aria-label="글머리 기호 목록"
+            aria-pressed={isBullet}
             onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={toolbarBtnClass(editor.isActive('bulletList'))}
+            className={toolbarBtnClass(isBullet)}
           >
             • 목록
           </button>
           <button
             type="button"
+            aria-label="번호 매기기 목록"
+            aria-pressed={isOrdered}
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            className={toolbarBtnClass(editor.isActive('orderedList'))}
+            className={toolbarBtnClass(isOrdered)}
           >
             1. 번호
           </button>
           <button
             type="button"
+            aria-label="인용구"
+            aria-pressed={isQuote}
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            className={toolbarBtnClass(editor.isActive('blockquote'))}
+            className={toolbarBtnClass(isQuote)}
           >
             ❝ 인용
           </button>
 
-          <span className="mx-1 h-4 w-px bg-slate-200" />
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-slate-200" />
 
           <button
             type="button"
+            aria-label="인라인 코드"
+            aria-pressed={isInlineCode}
             onClick={() => editor.chain().focus().toggleCode().run()}
-            className={toolbarBtnClass(editor.isActive('code'))}
+            className={toolbarBtnClass(isInlineCode)}
           >
             &lt;/&gt; 코드
           </button>
           <button
             type="button"
+            aria-label="코드 블록"
+            aria-pressed={isCodeBlock}
             onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-            className={toolbarBtnClass(editor.isActive('codeBlock'))}
+            className={toolbarBtnClass(isCodeBlock)}
           >
             코드블록
           </button>
           <button
             type="button"
+            aria-label="표 삽입"
+            aria-pressed={isInTable}
             onClick={() =>
               editor
                 .chain()
@@ -227,15 +337,31 @@ export function WysiwygMarkdownEditor({
           </button>
           <button
             type="button"
+            aria-label="링크 삽입"
+            aria-expanded={activePopover === 'link'}
+            aria-pressed={isLinkActive}
             onClick={() => {
               const prevHref =
                 (editor.getAttributes('link').href as string | undefined) ?? '';
               setLinkUrlInput(prevHref);
-              setIsLinkPopoverOpen((open) => !open);
+              setPopoverError(null);
+              setActivePopover((cur) => (cur === 'link' ? null : 'link'));
             }}
-            className={toolbarBtnClass(editor.isActive('link'))}
+            className={toolbarBtnClass(isLinkActive || activePopover === 'link')}
           >
             링크
+          </button>
+          <button
+            type="button"
+            aria-label="외부 이미지 삽입"
+            aria-expanded={activePopover === 'image'}
+            onClick={() => {
+              setPopoverError(null);
+              setActivePopover((cur) => (cur === 'image' ? null : 'image'));
+            }}
+            className={toolbarBtnClass(activePopover === 'image')}
+          >
+            이미지
           </button>
         </div>
 
@@ -243,6 +369,7 @@ export function WysiwygMarkdownEditor({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              aria-label="표 행 추가"
               onClick={() => editor.chain().focus().addRowAfter().run()}
               className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
             >
@@ -250,6 +377,7 @@ export function WysiwygMarkdownEditor({
             </button>
             <button
               type="button"
+              aria-label="표 열 추가"
               onClick={() => editor.chain().focus().addColumnAfter().run()}
               className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
             >
@@ -257,6 +385,7 @@ export function WysiwygMarkdownEditor({
             </button>
             <button
               type="button"
+              aria-label="표 삭제"
               onClick={() => editor.chain().focus().deleteTable().run()}
               className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-red-600 hover:bg-red-100"
             >
@@ -269,45 +398,134 @@ export function WysiwygMarkdownEditor({
           </span>
         )}
 
-        {isLinkPopoverOpen ? (
+        {activePopover === 'link' ? (
           <div
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                setIsLinkPopoverOpen(false);
+                setActivePopover(null);
+                setPopoverError(null);
               }
             }}
-            className="kb-popover-left absolute top-10 left-3 z-30 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"
+            className="kb-popover-left absolute top-10 left-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg"
           >
-            <input
-              type="url"
-              autoFocus
-              value={linkUrlInput}
-              onChange={(e) => setLinkUrlInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  applyLink();
-                }
-              }}
-              placeholder="https://example.com"
-              className="w-56 rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={applyLink}
-              className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
-              적용
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsLinkPopoverOpen(false)}
-              className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              닫기
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="url"
+                autoFocus
+                aria-label="링크 URL"
+                value={linkUrlInput}
+                onChange={(e) => {
+                  setLinkUrlInput(e.target.value);
+                  if (popoverError) setPopoverError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyLink();
+                  }
+                }}
+                placeholder="https://example.com"
+                className="w-56 max-w-full rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyLink}
+                className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                적용
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePopover(null);
+                  setPopoverError(null);
+                }}
+                className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                닫기
+              </button>
+            </div>
+            {popoverError ? (
+              <p role="alert" className="text-[11px] font-semibold text-red-600">
+                {popoverError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {activePopover === 'image' ? (
+          <div
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setActivePopover(null);
+                setPopoverError(null);
+              }
+            }}
+            className="kb-popover-left absolute top-10 left-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="url"
+                autoFocus
+                aria-label="외부 이미지 URL"
+                value={imageUrlInput}
+                onChange={(e) => {
+                  setImageUrlInput(e.target.value);
+                  if (popoverError) setPopoverError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyExternalImage();
+                  }
+                }}
+                placeholder="외부 이미지 URL (https://...)"
+                className="w-56 max-w-full rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                aria-label="이미지 대체 텍스트 (선택)"
+                value={imageAltInput}
+                onChange={(e) => setImageAltInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    applyExternalImage();
+                  }
+                }}
+                placeholder="설명 (선택)"
+                className="w-28 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyExternalImage}
+                className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                삽입
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePopover(null);
+                  setPopoverError(null);
+                }}
+                className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                닫기
+              </button>
+            </div>
+            {popoverError ? (
+              <p role="alert" className="text-[11px] font-semibold text-red-600">
+                {popoverError}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

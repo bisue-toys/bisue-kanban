@@ -94,7 +94,20 @@ export function Sidebar() {
     if (!file) return;
 
     setImportError(null);
-    const rawText = await file.text();
+    const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+    if (file.size > MAX_IMPORT_BYTES) {
+      setImportError('백업 파일 크기가 너무 큽니다. (최대 25MB 이하 JSON 파일만 지원)');
+      return;
+    }
+
+    let rawText: string;
+    try {
+      rawText = await file.text();
+    } catch {
+      setImportError('선택한 파일을 읽지 못했습니다. 파일 권한 또는 손상 여부를 확인해 주세요.');
+      return;
+    }
+
     const parsed = validateAndParseBackupJson(rawText);
 
     if (!parsed.ok) {
@@ -555,7 +568,10 @@ export function Sidebar() {
                   </button>
                 </div>
               ) : localFileSync.status === 'error' ? (
-                <div className="flex flex-col gap-1.25 rounded-md border border-red-200 bg-red-50 p-2">
+                <div
+                  role="alert"
+                  className="flex flex-col gap-1.25 rounded-md border border-red-200 bg-red-50 p-2"
+                >
                   <div className="text-[10.5px] leading-snug font-medium text-red-700">
                     {localFileSync.errorMessage ??
                       '로컬 파일 동기화에 실패했습니다.'}
@@ -635,7 +651,10 @@ export function Sidebar() {
               <span>전체 데이터 초기화</span>
             </button>
             {importError ? (
-              <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-700">
+              <div
+                role="alert"
+                className="mt-2 rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] leading-snug text-red-700"
+              >
                 {importError}
               </div>
             ) : null}

@@ -1,4 +1,5 @@
-import { isValidIsoDate, normalizeTargetSchedule } from './filterRules';
+import { isValidIsoDate } from './filterRules';
+import { sanitizeImportedMarkdown } from './markdownPolicy';
 import {
   hasDuplicateTagNameInOverlappingScope,
   isTagApplicableToBoard,
@@ -68,11 +69,14 @@ function parseTargetSchedule(raw: unknown): TargetSchedule | null | 'INVALID' {
     ) {
       return 'INVALID';
     }
-    return normalizeTargetSchedule({
+    if (raw.startDate > raw.endDate) {
+      return 'INVALID';
+    }
+    return {
       mode: 'range',
       startDate: raw.startDate,
       endDate: raw.endDate,
-    });
+    };
   }
 
   return 'INVALID';
@@ -256,6 +260,8 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
   }
 
   const cardIds = new Set<string>();
+  const checklistGroupIds = new Set<string>();
+  const checklistItemIds = new Set<string>();
   const cards: Card[] = [];
   for (const item of dataCandidate.cards) {
     if (!isRecord(item)) {
@@ -336,9 +342,13 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       }
       const groupId = readNonEmptyString(rawGroup, 'id');
       const groupTitle = readNonEmptyString(rawGroup, 'title');
-      if (!groupId || !groupTitle) {
-        return { ok: false, error: '체크리스트 그룹 ID 또는 제목이 비어 있습니다.' };
+      if (!groupId || !groupTitle || checklistGroupIds.has(groupId)) {
+        return {
+          ok: false,
+          error: '체크리스트 그룹 ID가 비어 있거나 중복되었습니다.',
+        };
       }
+      checklistGroupIds.add(groupId);
       const groupItems: ChecklistItem[] = [];
       for (const rawClItem of rawGroup.items) {
         if (!isRecord(rawClItem)) {
@@ -346,9 +356,13 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
         }
         const itemId = readNonEmptyString(rawClItem, 'id');
         const itemText = readNonEmptyString(rawClItem, 'text');
-        if (!itemId || !itemText) {
-          return { ok: false, error: '체크리스트 항목 ID 또는 내용이 비어 있습니다.' };
+        if (!itemId || !itemText || checklistItemIds.has(itemId)) {
+          return {
+            ok: false,
+            error: '체크리스트 항목 ID가 비어 있거나 중복되었습니다.',
+          };
         }
+        checklistItemIds.add(itemId);
         groupItems.push({
           id: itemId,
           text: itemText,
@@ -369,7 +383,9 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       lineId,
       title,
       contentMarkdown:
-        typeof item.contentMarkdown === 'string' ? item.contentMarkdown : '',
+        typeof item.contentMarkdown === 'string'
+          ? sanitizeImportedMarkdown(item.contentMarkdown)
+          : '',
       tagIds: validatedTagIds,
       checklistGroups,
       targetSchedule: schedule,
