@@ -12,13 +12,19 @@ import {
   isBoardFilterActive,
 } from '../domain/filterRules';
 import { createId } from '../domain/id';
-import { sortByOrder } from '../domain/orderRules';
 import { createInitialKanbanData } from '../domain/seed';
 import {
   hasCompletedTutorial,
   markTutorialCompleted,
 } from '../domain/tutorialSteps';
 import type { BoardFilterState, KanbanData } from '../domain/types';
+import {
+  buildHashFromRoute,
+  parseHashToRoute,
+  pickValidBoardId,
+  reconcileRouteWithData,
+  type AppRouteState,
+} from '../domain/urlRouter';
 import {
   loadKanbanSnapshot,
   saveKanbanSnapshot,
@@ -56,38 +62,42 @@ function writeUiPrefs(prefs: StoredUiPrefs): void {
   }
 }
 
-function pickFallbackBoardId(
-  data: KanbanData,
-  preferredBoardId: string | null,
-): string | null {
-  if (
-    preferredBoardId &&
-    data.boards.some((board) => board.id === preferredBoardId)
-  ) {
-    return preferredBoardId;
+function readCurrentWindowHash(): string {
+  return typeof window !== 'undefined' ? window.location.hash : '';
+}
+
+function syncBrowserHash(route: AppRouteState, mode: 'push' | 'replace'): void {
+  if (typeof window === 'undefined') return;
+  const targetHash = buildHashFromRoute(route);
+  if (window.location.hash === targetHash) return;
+
+  if (mode === 'push') {
+    window.history.pushState(null, '', targetHash);
+  } else {
+    window.history.replaceState(null, '', targetHash);
   }
-  const orderedWorkspaces = sortByOrder(data.workspaces);
-  for (const ws of orderedWorkspaces) {
-    const firstBoard = sortByOrder(
-      data.boards.filter((b) => b.workspaceId === ws.id),
-    )[0];
-    if (firstBoard) return firstBoard.id;
-  }
-  return data.boards[0]?.id ?? null;
 }
 
 export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const initialPrefs = useMemo(() => readUiPrefs(), []);
+  const initialParsed = useMemo(
+    () => parseHashToRoute(readCurrentWindowHash()),
+    [],
+  );
 
   const [data, rawDispatch] = useReducer(kanbanReducer, null, () =>
     createInitialKanbanData(),
   );
   const [isHydrated, setIsHydrated] = useState(false);
-  const [activeView, setActiveView] = useState<ActiveMainView>('board');
-  const [preferredBoardId, setPreferredBoardId] = useState<string | null>(
-    initialPrefs.activeBoardId ?? null,
+  const [activeView, setActiveView] = useState<ActiveMainView>(
+    initialParsed.hasExplicitRoute ? initialParsed.route.view : 'board',
   );
-  const [activeCardId, setActiveCardId] = useState<string | null>(null);
+  const [preferredBoardId, setPreferredBoardId] = useState<string | null>(
+    initialParsed.route.boardId ?? initialPrefs.activeBoardId ?? null,
+  );
+  const [activeCardId, setActiveCardId] = useState<string | null>(
+    initialParsed.hasExplicitRoute ? initialParsed.route.cardId : null,
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     Boolean(initialPrefs.sidebarCollapsed),
   );
@@ -99,11 +109,18 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
 
   const isRemoteReloadRef = useRef(false);
+  const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
+  const dataRef = useRef<KanbanData>(data);
+  dataRef.current = data;
+
+  const preferredBoardIdRef = useRef<string | null>(preferredBoardId);
+  preferredBoardIdRef.current = preferredBoardId;
+
   const tabSyncRef = useRef<ReturnType<typeof createTabSyncController> | null>(
     null,
   );
 
-  // Hydrate initial state from IndexedDB and set up multi-tab BroadcastChannel sync
+  // Hydrate initial state from IndexedDB, reconcile initial URL route, and set up multi-tab sync
   useEffect(() => {
     let cancelled = false;
 
@@ -111,17 +128,37 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       const stored = await loadKanbanSnapshot();
       if (cancelled) return;
 
+      let actualData: KanbanData;
       if (stored) {
+        actualData = stored;
         isRemoteReloadRef.current = true;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: stored });
       } else {
         const seeded = createInitialKanbanData();
+        actualData = seeded;
         isRemoteReloadRef.current = true;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: seeded });
         await saveKanbanSnapshot(seeded);
       }
+
+      const parsedOnHydrate = parseHashToRoute(readCurrentWindowHash());
+      const reconciled = reconcileRouteWithData(
+        parsedOnHydrate.route,
+        actualData,
+        initialPrefs.activeBoardId ?? null,
+      );
+
+      nextHistoryModeRef.current = 'replace';
+      setActiveView(reconciled.view);
+      setPreferredBoardId(reconciled.boardId);
+      setActiveCardId(reconciled.cardId);
       setIsHydrated(true);
-      if (!hasCompletedTutorial()) {
+
+      const isDeepLinkedModalOrTags =
+        parsedOnHydrate.hasExplicitRoute &&
+        (reconciled.cardId !== null || reconciled.view === 'tags');
+
+      if (!hasCompletedTutorial() && !isDeepLinkedModalOrTags) {
         setIsTutorialOpen(true);
       }
     }
@@ -142,7 +179,39 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       cancelled = true;
       syncController.dispose();
     };
-  }, []);
+  }, [initialPrefs.activeBoardId]);
+
+  // Listen to browser Back/Forward (popstate) and manual URL hash edits (hashchange)
+  useEffect(() => {
+    if (!isHydrated || typeof window === 'undefined') return;
+
+    const applyHashFromLocation = () => {
+      const parsed = parseHashToRoute(window.location.hash);
+      const reconciled = reconcileRouteWithData(
+        parsed.route,
+        dataRef.current,
+        preferredBoardIdRef.current,
+      );
+
+      nextHistoryModeRef.current = 'replace';
+      setActiveView(reconciled.view);
+      setActiveCardId(reconciled.cardId);
+      setPreferredBoardId((prevBoardId) => {
+        if (reconciled.boardId !== prevBoardId) {
+          setBoardFilter(DEFAULT_BOARD_FILTER);
+          setTempExemptIds(new Set());
+        }
+        return reconciled.boardId;
+      });
+    };
+
+    window.addEventListener('popstate', applyHashFromLocation);
+    window.addEventListener('hashchange', applyHashFromLocation);
+    return () => {
+      window.removeEventListener('popstate', applyHashFromLocation);
+      window.removeEventListener('hashchange', applyHashFromLocation);
+    };
+  }, [isHydrated]);
 
   // Persist local mutations to IndexedDB and broadcast to sibling tabs
   useEffect(() => {
@@ -158,21 +227,55 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     });
   }, [data, isHydrated]);
 
-  const activeBoardId = useMemo(
-    () => pickFallbackBoardId(data, preferredBoardId),
-    [data, preferredBoardId],
-  );
+  const resolvedActiveCard = useMemo(() => {
+    if (!activeCardId) return null;
+    return data.cards.find((c) => c.id === activeCardId) ?? null;
+  }, [activeCardId, data.cards]);
+
+  const activeBoardId = useMemo(() => {
+    if (resolvedActiveCard) {
+      return resolvedActiveCard.boardId;
+    }
+    return pickValidBoardId(data, preferredBoardId);
+  }, [data, preferredBoardId, resolvedActiveCard]);
 
   const activeBoard = useMemo(
     () => data.boards.find((b) => b.id === activeBoardId) ?? null,
     [data.boards, activeBoardId],
   );
 
-  useEffect(() => {
-    writeUiPrefs({ activeBoardId, sidebarCollapsed });
-  }, [activeBoardId, sidebarCollapsed]);
+  const resolvedActiveCardId = resolvedActiveCard?.id ?? null;
 
-  // Clean up deleted tag IDs from active boardFilter automatically (SPEC 4.5)
+  // Keep browser URL hash synchronized with current view, activeBoardId, and open card modal
+  useEffect(() => {
+    if (!isHydrated) return;
+
+    const route: AppRouteState =
+      activeView === 'tags'
+        ? { view: 'tags', boardId: activeBoardId, cardId: null }
+        : {
+            view: 'board',
+            boardId: activeBoardId,
+            cardId: resolvedActiveCardId,
+          };
+
+    const mode = isTutorialOpen ? 'replace' : nextHistoryModeRef.current;
+    syncBrowserHash(route, mode);
+    nextHistoryModeRef.current = 'replace';
+  }, [
+    isHydrated,
+    activeView,
+    activeBoardId,
+    resolvedActiveCardId,
+    isTutorialOpen,
+  ]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    writeUiPrefs({ activeBoardId, sidebarCollapsed });
+  }, [isHydrated, activeBoardId, sidebarCollapsed]);
+
+  // Clean up deleted tag IDs from active boardFilter automatically
   useEffect(() => {
     if (boardFilter.selectedTagIds.length === 0) return;
     const validTagIds = new Set(data.tags.map((t) => t.id));
@@ -189,26 +292,40 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const selectBoard = useCallback((boardId: string) => {
+    nextHistoryModeRef.current = 'push';
     setPreferredBoardId(boardId);
+    setActiveCardId(null);
     setActiveView('board');
     setBoardFilter(DEFAULT_BOARD_FILTER);
     setTempExemptIds(new Set());
   }, []);
 
   const openTagManagement = useCallback(() => {
+    nextHistoryModeRef.current = 'push';
     setActiveCardId(null);
     setActiveView('tags');
   }, []);
 
   const returnToBoardView = useCallback(() => {
+    nextHistoryModeRef.current = 'push';
     setActiveView('board');
   }, []);
 
-  const openCardModal = useCallback((cardId: string) => {
-    setActiveCardId(cardId);
-  }, []);
+  const openCardModal = useCallback(
+    (cardId: string) => {
+      const targetCard = dataRef.current.cards.find((c) => c.id === cardId);
+      nextHistoryModeRef.current = 'push';
+      if (targetCard) {
+        setPreferredBoardId(targetCard.boardId);
+      }
+      setActiveView('board');
+      setActiveCardId(cardId);
+    },
+    [],
+  );
 
   const closeCardModal = useCallback(() => {
+    nextHistoryModeRef.current = 'push';
     setActiveCardId(null);
   }, []);
 
@@ -226,6 +343,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const dismissTutorial = useCallback(() => {
     markTutorialCompleted();
+    nextHistoryModeRef.current = 'replace';
     setIsTutorialOpen(false);
     setActiveCardId(null);
     setActiveView('board');
@@ -266,12 +384,6 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     },
     [boardFilter],
   );
-
-  // Ensure activeCardId clears if the card was deleted
-  const resolvedActiveCardId = useMemo(() => {
-    if (!activeCardId) return null;
-    return data.cards.some((c) => c.id === activeCardId) ? activeCardId : null;
-  }, [activeCardId, data.cards]);
 
   const value = useMemo<KanbanContextValue>(
     () => ({
