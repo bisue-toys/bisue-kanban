@@ -3,10 +3,14 @@ import {
   createBackupEnvelope,
   validateAndParseBackupJson,
 } from './domain/backupSchema';
-import { createSampleKanbanData } from './domain/seed';
+import {
+  createSampleKanbanData,
+  createTutorialPreviewKanbanData,
+} from './domain/seed';
+import { kanbanReducer } from './state/kanbanReducer';
 
 describe('backupSchema security & referential integrity', () => {
-  it('rejects inverted targetSchedule (startDate > endDate) and duplicate checklist IDs on import', () => {
+  it('rejects inverted targetSchedule, duplicate checklist IDs, and bogus archivedAt strings bypassing line checks', () => {
     const base = createSampleKanbanData('2026-12-09T00:00:00Z');
 
     const invertedSchedule = {
@@ -51,9 +55,25 @@ describe('backupSchema security & referential integrity', () => {
     expect(
       validateAndParseBackupJson(JSON.stringify(dupChecklistItem)).ok,
     ).toBe(false);
+
+    const bogusArchivedAt = {
+      ...base,
+      cards: base.cards.map((c, idx) =>
+        idx === 0
+          ? {
+              ...c,
+              lineId: 'ln_deleted_nonexistent',
+              archivedAt: 'not-a-valid-date',
+            }
+          : c,
+      ),
+    };
+    expect(validateAndParseBackupJson(JSON.stringify(bogusArchivedAt)).ok).toBe(
+      false,
+    );
   });
 
-  it('sanitizes XSS scripts, javascript: links, and Base64 data:image URIs when importing JSON backups', () => {
+  it('sanitizes XSS scripts, javascript: links, and angle-bracket Base64 URIs while preserving prose on*= and code blocks', () => {
     const base = createSampleKanbanData('2026-12-09T00:00:00Z');
     const dirty = createBackupEnvelope({
       ...base,
@@ -62,9 +82,14 @@ describe('backupSchema security & referential integrity', () => {
           ? {
               ...c,
               contentMarkdown: [
-                '정상 본문',
+                '정상 본문: one = 1, only = true',
+                '[조회 링크](https://example.com/api?only=true)',
+                '```html',
+                '<script>const onClick = 1;</script>',
+                '```',
                 '<script>alert("xss")</script>',
                 '<img src=" data:image/png;base64,AAAA" onerror="alert(1)" />',
+                '![앵글](<data:image/png;base64,BBBB>)',
                 '[악성](javascript:alert(2))',
                 '![외부](https://example.com/clean.png)',
               ].join('\n'),
@@ -77,12 +102,56 @@ describe('backupSchema security & referential integrity', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       const md = parsed.data.cards[0]!.contentMarkdown;
-      expect(md).toContain('정상 본문');
+      expect(md).toContain('정상 본문: one = 1, only = true');
+      expect(md).toContain('[조회 링크](https://example.com/api?only=true)');
+      expect(md).toContain('<script>const onClick = 1;</script>');
       expect(md).toContain('![외부](https://example.com/clean.png)');
-      expect(md).not.toContain('<script');
+      expect(md).not.toContain('alert("xss")');
       expect(md).not.toContain('onerror');
       expect(md).not.toContain('javascript:');
       expect(md).not.toContain('data:image');
     }
+  });
+
+  it('prevents orphan entities in kanbanReducer when parent board/line no longer exists and keeps exported backup valid', () => {
+    const base = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const afterOrphanLine = kanbanReducer(base, {
+      type: 'ADD_LINE',
+      boardId: 'bd_deleted',
+      title: '고아 라인',
+    });
+    expect(afterOrphanLine).toBe(base);
+
+    const afterOrphanCard = kanbanReducer(base, {
+      type: 'ADD_CARD_AT_TOP',
+      boardId: base.boards[0]!.id,
+      lineId: 'ln_deleted',
+      title: '고아 카드',
+    });
+    expect(afterOrphanCard).toBe(base);
+
+    const exported = JSON.stringify(createBackupEnvelope(afterOrphanCard));
+    expect(validateAndParseBackupJson(exported).ok).toBe(true);
+  });
+
+  it('injects tutorial preview card when all existing board cards are archived', () => {
+    const base = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const allArchived = {
+      ...base,
+      cards: base.cards.map((c) => ({
+        ...c,
+        archivedAt: '2026-12-09T01:00:00Z',
+      })),
+    };
+    const preview = createTutorialPreviewKanbanData(
+      allArchived,
+      '2026-12-09T02:00:00Z',
+    );
+    expect(
+      preview.cards.some((c) => c.id === 'cd_tutorial_preview_sample'),
+    ).toBe(true);
+    expect(preview.cards.filter((c) => Boolean(c.archivedAt)).length).toBe(
+      base.cards.length,
+    );
   });
 });

@@ -357,6 +357,9 @@ export function kanbanReducer(
     case 'ADD_LINE': {
       const title = action.title.trim();
       if (!title) return state;
+      const boardExists = state.boards.some((b) => b.id === action.boardId);
+      if (!boardExists) return state;
+
       const boardLines = state.lines.filter(
         (l) => l.boardId === action.boardId,
       );
@@ -430,6 +433,10 @@ export function kanbanReducer(
     case 'ADD_CARD_AT_TOP': {
       const title = action.title.trim();
       if (!title) return state;
+      const validParentLine = state.lines.some(
+        (l) => l.id === action.lineId && l.boardId === action.boardId,
+      );
+      if (!validParentLine) return state;
 
       const cardId = action.id ?? createId('cd');
       const existingLineCards = sortByOrder(
@@ -523,7 +530,15 @@ export function kanbanReducer(
       };
     }
 
-    case 'MOVE_OR_REORDER_CARD':
+    case 'MOVE_OR_REORDER_CARD': {
+      const movingCard = state.cards.find((c) => c.id === action.activeCardId);
+      if (!movingCard) return state;
+      const targetLineValid = state.lines.some(
+        (l) =>
+          l.id === action.targetLineId && l.boardId === movingCard.boardId,
+      );
+      if (!targetLineValid) return state;
+
       return {
         ...state,
         cards: moveOrReorderCard(
@@ -533,6 +548,7 @@ export function kanbanReducer(
           action.overCardId,
         ),
       };
+    }
 
     case 'RESTORE_CARD_POSITIONS': {
       const posMap = new Map(
@@ -889,6 +905,19 @@ export function kanbanReducer(
       const name = action.name.trim();
       const color = normalizeHexColor(action.color);
       if (!name || !color) return state;
+      if (action.scope.type === 'workspace') {
+        const wsId = action.scope.workspaceId;
+        if (!state.workspaces.some((ws) => ws.id === wsId)) {
+          return state;
+        }
+      }
+      if (action.scope.type === 'board') {
+        const scope = action.scope;
+        const boardValid = state.boards.some(
+          (b) => b.id === scope.boardId && b.workspaceId === scope.workspaceId,
+        );
+        if (!boardValid) return state;
+      }
       if (
         hasDuplicateTagNameInOverlappingScope(state.tags, name, action.scope)
       ) {

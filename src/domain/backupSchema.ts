@@ -49,6 +49,34 @@ function readNonEmptyString(
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function parseTimestampOrDefault(
+  raw: unknown,
+  fallbackIso: string,
+): string | 'INVALID' {
+  if (raw === undefined || raw === null || raw === '') {
+    return fallbackIso;
+  }
+  if (typeof raw !== 'string') return 'INVALID';
+  const trimmed = raw.trim();
+  if (!trimmed || Number.isNaN(Date.parse(trimmed))) {
+    return 'INVALID';
+  }
+  return trimmed;
+}
+
+function parseFiniteOrder(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+}
+
+function normalizeSequentialOrder<T extends { readonly order: number }>(
+  items: readonly T[],
+): T[] {
+  return [...items]
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => a.item.order - b.item.order || a.idx - b.idx)
+    .map(({ item }, normalizedIdx) => ({ ...item, order: normalizedIdx }));
+}
+
 function parseTargetSchedule(raw: unknown): TargetSchedule | null | 'INVALID' {
   if (raw === null || raw === undefined) return null;
   if (!isRecord(raw)) return 'INVALID';
@@ -118,6 +146,8 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
     };
   }
 
+  const fallbackNowIso = new Date().toISOString();
+
   const workspaceIds = new Set<string>();
   const workspaces: Workspace[] = [];
   for (const item of dataCandidate.workspaces) {
@@ -129,16 +159,17 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
     if (!id || !name || workspaceIds.has(id)) {
       return { ok: false, error: '워크스페이스 ID 또는 이름이 유효하지 않거나 중복되었습니다.' };
     }
+    const createdAt = parseTimestampOrDefault(item.createdAt, fallbackNowIso);
+    if (createdAt === 'INVALID') {
+      return { ok: false, error: '워크스페이스 생성 시각(createdAt) 형식이 올바르지 않습니다.' };
+    }
     workspaceIds.add(id);
     workspaces.push({
       id,
       name,
       collapsed: Boolean(item.collapsed),
-      order: typeof item.order === 'number' ? item.order : workspaces.length,
-      createdAt:
-        typeof item.createdAt === 'string'
-          ? item.createdAt
-          : new Date().toISOString(),
+      order: parseFiniteOrder(item.order, workspaces.length),
+      createdAt,
     });
   }
 
@@ -160,16 +191,17 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
         error: `보드가 존재하지 않는 워크스페이스(${workspaceId})를 참조하고 있습니다.`,
       };
     }
+    const createdAt = parseTimestampOrDefault(item.createdAt, fallbackNowIso);
+    if (createdAt === 'INVALID') {
+      return { ok: false, error: '보드 생성 시각(createdAt) 형식이 올바르지 않습니다.' };
+    }
     const board: Board = {
       id,
       workspaceId,
       name,
       compactView: Boolean(item.compactView),
-      order: typeof item.order === 'number' ? item.order : boards.length,
-      createdAt:
-        typeof item.createdAt === 'string'
-          ? item.createdAt
-          : new Date().toISOString(),
+      order: parseFiniteOrder(item.order, boards.length),
+      createdAt,
     };
     boardById.set(id, board);
     boards.push(board);
@@ -197,7 +229,7 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       id,
       boardId,
       title,
-      order: typeof item.order === 'number' ? item.order : lines.length,
+      order: parseFiniteOrder(item.order, lines.length),
     };
     lineById.set(id, line);
     lines.push(line);
@@ -245,15 +277,17 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       };
     }
 
+    const tagCreatedAt = parseTimestampOrDefault(item.createdAt, fallbackNowIso);
+    if (tagCreatedAt === 'INVALID') {
+      return { ok: false, error: '태그 생성 시각(createdAt) 형식이 올바르지 않습니다.' };
+    }
+
     const tag: Tag = {
       id,
       name,
       color,
       scope,
-      createdAt:
-        typeof item.createdAt === 'string'
-          ? item.createdAt
-          : new Date().toISOString(),
+      createdAt: tagCreatedAt,
     };
     tagById.set(id, tag);
     tags.push(tag);
@@ -275,10 +309,35 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       return { ok: false, error: '카드 필수 필드(id, boardId, lineId, title)가 유효하지 않습니다.' };
     }
 
-    const archivedAt =
-      typeof item.archivedAt === 'string' && item.archivedAt.trim().length > 0
-        ? item.archivedAt.trim()
-        : null;
+    let archivedAt: string | null = null;
+    if (item.archivedAt !== undefined && item.archivedAt !== null) {
+      if (typeof item.archivedAt !== 'string') {
+        return {
+          ok: false,
+          error: `카드("${title}")의 보관 시각(archivedAt) 형식이 올바르지 않습니다.`,
+        };
+      }
+      const trimmedArchivedAt = item.archivedAt.trim();
+      if (trimmedArchivedAt.length > 0) {
+        if (Number.isNaN(Date.parse(trimmedArchivedAt))) {
+          return {
+            ok: false,
+            error: `카드("${title}")의 보관 시각(archivedAt) 날짜 형식이 유효하지 않습니다.`,
+          };
+        }
+        archivedAt = trimmedArchivedAt;
+      }
+    }
+    const cardCreatedAt = parseTimestampOrDefault(
+      item.createdAt,
+      fallbackNowIso,
+    );
+    if (cardCreatedAt === 'INVALID') {
+      return {
+        ok: false,
+        error: `카드("${title}")의 생성 시각(createdAt) 형식이 올바르지 않습니다.`,
+      };
+    }
     const archivedFromLineTitle =
       typeof item.archivedFromLineTitle === 'string' &&
       item.archivedFromLineTitle.trim().length > 0
@@ -389,24 +448,52 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       tagIds: validatedTagIds,
       checklistGroups,
       targetSchedule: schedule,
-      order: typeof item.order === 'number' ? item.order : cards.length,
-      createdAt:
-        typeof item.createdAt === 'string'
-          ? item.createdAt
-          : new Date().toISOString(),
+      order: parseFiniteOrder(item.order, cards.length),
+      createdAt: cardCreatedAt,
       ...(archivedAt ? { archivedAt } : {}),
       ...(archivedAt && archivedFromLineTitle ? { archivedFromLineTitle } : {}),
     });
   }
 
+  // Normalize sequential 0..N-1 order values per parent container
+  const normalizedWorkspaces = normalizeSequentialOrder(workspaces);
+
+  const normalizedBoards: Board[] = [];
+  for (const ws of normalizedWorkspaces) {
+    normalizedBoards.push(
+      ...normalizeSequentialOrder(boards.filter((b) => b.workspaceId === ws.id)),
+    );
+  }
+
+  const normalizedLines: Line[] = [];
+  for (const bd of normalizedBoards) {
+    normalizedLines.push(
+      ...normalizeSequentialOrder(lines.filter((l) => l.boardId === bd.id)),
+    );
+  }
+
+  const normalizedActiveOrders = new Map<string, number>();
+  for (const ln of normalizedLines) {
+    const activeInLine = normalizeSequentialOrder(
+      cards.filter((c) => c.lineId === ln.id && !c.archivedAt),
+    );
+    for (const c of activeInLine) {
+      normalizedActiveOrders.set(c.id, c.order);
+    }
+  }
+  const normalizedCards = cards.map((c) => {
+    const nextOrder = normalizedActiveOrders.get(c.id);
+    return nextOrder !== undefined ? { ...c, order: nextOrder } : c;
+  });
+
   return {
     ok: true,
     data: {
       schemaVersion: 1,
-      workspaces,
-      boards,
-      lines,
-      cards,
+      workspaces: normalizedWorkspaces,
+      boards: normalizedBoards,
+      lines: normalizedLines,
+      cards: normalizedCards,
       tags,
     },
   };

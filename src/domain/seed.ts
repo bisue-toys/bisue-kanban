@@ -1,5 +1,5 @@
 import { createId } from './id';
-import type { KanbanData, Line } from './types';
+import { isCardArchived, type KanbanData, type Line } from './types';
 
 export const DEFAULT_LINE_TITLES: readonly [string, string, string] = [
   '할일',
@@ -63,12 +63,15 @@ export function createTutorialPreviewKanbanData(
   baseData: KanbanData,
   nowIso: string = new Date().toISOString(),
 ): KanbanData {
-  if (baseData.cards.length > 0) {
+  const targetBoard = baseData.boards[0];
+  if (!targetBoard) {
     return baseData;
   }
 
-  const targetBoard = baseData.boards[0];
-  if (!targetBoard) {
+  const hasActiveBoardCards = baseData.cards.some(
+    (c) => c.boardId === targetBoard.id && !isCardArchived(c),
+  );
+  if (hasActiveBoardCards) {
     return baseData;
   }
 
@@ -113,6 +116,7 @@ export function createTutorialPreviewKanbanData(
     ...baseData,
     tags: previewTags,
     cards: [
+      ...baseData.cards,
       {
         id: 'cd_tutorial_preview_sample',
         boardId: targetBoard.id,

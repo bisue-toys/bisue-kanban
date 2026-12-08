@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -12,6 +12,49 @@ import {
   htmlToSafeMarkdown,
   markdownToSafeHtml,
 } from '../../infrastructure/htmlSanitizer';
+
+function buildAlignAttributeExtension() {
+  return {
+    align: {
+      default: null,
+      parseHTML: (element: HTMLElement) => {
+        const raw =
+          element.getAttribute('align') || element.style.textAlign || null;
+        const normalized = raw?.trim().toLowerCase();
+        return normalized === 'left' ||
+          normalized === 'center' ||
+          normalized === 'right'
+          ? normalized
+          : null;
+      },
+      renderHTML: (attributes: Record<string, unknown>) => {
+        const align = attributes.align;
+        if (align === 'left' || align === 'center' || align === 'right') {
+          return { align, style: `text-align: ${align}` };
+        }
+        return {};
+      },
+    },
+  };
+}
+
+const AlignedTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...buildAlignAttributeExtension(),
+    };
+  },
+});
+
+const AlignedTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...buildAlignAttributeExtension(),
+    };
+  },
+});
 
 export interface WysiwygMarkdownEditorProps {
   readonly cardId: string;
@@ -27,6 +70,22 @@ export function WysiwygMarkdownEditor({
   const lastEmittedMdRef = useRef<string>(markdown);
   const loadedCardIdRef = useRef<string>(cardId);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const onChangeMarkdownRef = useRef(onChangeMarkdown);
+  onChangeMarkdownRef.current = onChangeMarkdown;
+  const debounceTimerRef = useRef<number | null>(null);
+  const pendingHtmlCommitRef = useRef<(() => void) | null>(null);
+
+  const flushPendingMarkdown = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (pendingHtmlCommitRef.current) {
+      const commitFn = pendingHtmlCommitRef.current;
+      pendingHtmlCommitRef.current = null;
+      commitFn();
+    }
+  }, []);
 
   const [activePopover, setActivePopover] = useState<'link' | 'image' | null>(
     null,
@@ -62,21 +121,55 @@ export function WysiwygMarkdownEditor({
         resizable: false,
       }),
       TableRow,
-      TableHeader,
-      TableCell,
+      AlignedTableHeader,
+      AlignedTableCell,
     ],
     content: markdownToSafeHtml(markdown),
     onUpdate: ({ editor: currentEditor }) => {
-      const nextMd = htmlToSafeMarkdown(currentEditor.getHTML());
-      lastEmittedMdRef.current = nextMd;
-      onChangeMarkdown(nextMd);
+      const emitCallback = onChangeMarkdownRef.current;
+      const commitNow = () => {
+        const nextMd = htmlToSafeMarkdown(currentEditor.getHTML());
+        lastEmittedMdRef.current = nextMd;
+        emitCallback(nextMd);
+      };
+
+      pendingHtmlCommitRef.current = commitNow;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        pendingHtmlCommitRef.current = null;
+        commitNow();
+      }, 150);
+    },
+    onBlur: () => {
+      flushPendingMarkdown();
     },
   });
+
+  // Flush any debounced edits immediately on pagehide or component unmount
+  useEffect(() => {
+    const handlePageHide = () => {
+      flushPendingMarkdown();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      flushPendingMarkdown();
+    };
+  }, [flushPendingMarkdown]);
 
   // Sync editor content when switching cards or receiving multi-tab remote updates
   useEffect(() => {
     if (!editor) return;
     const cardChanged = loadedCardIdRef.current !== cardId;
+    if (cardChanged) {
+      flushPendingMarkdown();
+    } else if (pendingHtmlCommitRef.current !== null) {
+      // User has active unsaved keystrokes in flight for this same card; do not overwrite editor DOM
+      return;
+    }
     const externalContentChanged = markdown !== lastEmittedMdRef.current;
 
     if (cardChanged || externalContentChanged) {
@@ -84,7 +177,7 @@ export function WysiwygMarkdownEditor({
       lastEmittedMdRef.current = markdown;
       editor.commands.setContent(markdownToSafeHtml(markdown), false);
     }
-  }, [cardId, markdown, editor]);
+  }, [cardId, markdown, editor, flushPendingMarkdown]);
 
   // Close link/image popovers when clicking outside the toolbar
   useEffect(() => {
@@ -366,34 +459,50 @@ export function WysiwygMarkdownEditor({
         </div>
 
         {isInTable ? (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               aria-label="표 행 추가"
               onClick={() => editor.chain().focus().addRowAfter().run()}
-              className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
             >
               +행
             </button>
             <button
               type="button"
+              aria-label="표 행 삭제"
+              onClick={() => editor.chain().focus().deleteRow().run()}
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              -행
+            </button>
+            <button
+              type="button"
               aria-label="표 열 추가"
               onClick={() => editor.chain().focus().addColumnAfter().run()}
-              className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
             >
               +열
             </button>
             <button
               type="button"
+              aria-label="표 열 삭제"
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              -열
+            </button>
+            <button
+              type="button"
               aria-label="표 삭제"
               onClick={() => editor.chain().focus().deleteTable().run()}
-              className="rounded border border-red-200 bg-red-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-red-600 hover:bg-red-100"
+              className="min-h-6 rounded border border-red-200 bg-red-50 px-1.75 py-0.5 text-[10.5px] font-semibold text-red-600 hover:bg-red-100"
             >
               표 삭제
             </button>
           </div>
         ) : (
-          <span className="hidden text-[11px] font-medium text-slate-400 xl:inline">
+          <span className="hidden text-[11px] font-medium text-slate-500 xl:inline">
             Markdown 실시간 렌더링
           </span>
         )}
@@ -412,7 +521,8 @@ export function WysiwygMarkdownEditor({
           >
             <div className="flex flex-wrap items-center gap-1.5">
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 autoFocus
                 aria-label="링크 URL"
                 value={linkUrlInput}
@@ -470,7 +580,8 @@ export function WysiwygMarkdownEditor({
           >
             <div className="flex flex-wrap items-center gap-1.5">
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 autoFocus
                 aria-label="외부 이미지 URL"
                 value={imageUrlInput}

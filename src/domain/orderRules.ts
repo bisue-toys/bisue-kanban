@@ -56,19 +56,27 @@ export function moveOrReorderCard(
   const sourceLineId = activeCard.lineId;
 
   if (sourceLineId === targetLineId) {
-    if (!overCardId || overCardId === activeCardId) return [...allCards];
+    if (overCardId === activeCardId) return [...allCards];
 
     const lineCards = sortByOrder(
       allCards.filter((c) => c.lineId === sourceLineId && !isCardArchived(c)),
     );
     const fromIdx = lineCards.findIndex((c) => c.id === activeCardId);
-    const toIdx = lineCards.findIndex((c) => c.id === overCardId);
-    if (fromIdx < 0 || toIdx < 0) return [...allCards];
+    if (fromIdx < 0) return [...allCards];
 
     const reordered = [...lineCards];
-    const [removed] = reordered.splice(fromIdx, 1);
-    if (!removed) return [...allCards];
-    reordered.splice(toIdx, 0, removed);
+    if (!overCardId) {
+      if (fromIdx === lineCards.length - 1) return [...allCards];
+      const [removed] = reordered.splice(fromIdx, 1);
+      if (!removed) return [...allCards];
+      reordered.push(removed);
+    } else {
+      const toIdx = lineCards.findIndex((c) => c.id === overCardId);
+      if (toIdx < 0) return [...allCards];
+      const [removed] = reordered.splice(fromIdx, 1);
+      if (!removed) return [...allCards];
+      reordered.splice(toIdx, 0, removed);
+    }
 
     const nextOrders = new Map<string, number>();
     reordered.forEach((c, idx) => nextOrders.set(c.id, idx));
