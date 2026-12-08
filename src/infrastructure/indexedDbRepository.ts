@@ -10,12 +10,28 @@ const STORE_NAME = 'kanban_snapshots';
 const PRIMARY_RECORD_KEY = 'bisue-kanban:v1:snapshot';
 const LOCAL_FILE_HANDLE_KEY = 'bisue-kanban:v1:local-file-handle';
 
+export type SnapshotSaveResult =
+  | { readonly ok: true; readonly errorMessage: null }
+  | { readonly ok: false; readonly errorMessage: string };
+
 let memoryFallbackData: KanbanData | null = null;
 let memoryFallbackFileHandle: unknown = null;
+let simulateWriteFailureForTest = false;
 
 let cachedDbPromise: Promise<IDBDatabase> | null = null;
 let queuedSnapshot: KanbanData | null = null;
-let writeDrainPromise: Promise<void> | null = null;
+let writeDrainPromise: Promise<SnapshotSaveResult> | null = null;
+
+export function __setIndexedDbWriteFailureForTests(shouldFail: boolean): void {
+  simulateWriteFailureForTest = shouldFail;
+}
+
+function describeStorageWriteError(err: unknown): string {
+  if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+    return '브라우저 저장 공간(IndexedDB)이 부족하여 변경사항을 영구 저장하지 못했습니다. 즉시 JSON 내보내기로 데이터를 백업해 주세요.';
+  }
+  return '브라우저 로컬 저장소(IndexedDB)에 기록하지 못했습니다(사생활 보호 모드 또는 저장소 접근 제한). 탭을 닫기 전에 JSON 내보내기로 백업해 주세요.';
+}
 
 function getKanbanDatabase(): Promise<IDBDatabase> {
   if (cachedDbPromise) {
@@ -60,6 +76,9 @@ function getKanbanDatabase(): Promise<IDBDatabase> {
 }
 
 async function writeSingleSnapshotToDb(snapshot: KanbanData): Promise<void> {
+  if (simulateWriteFailureForTest) {
+    throw new DOMException('Simulated quota failure', 'QuotaExceededError');
+  }
   const db = await getKanbanDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -99,9 +118,11 @@ export async function loadKanbanSnapshot(): Promise<KanbanData | null> {
 /**
  * Strictly serialized latest-wins IndexedDB snapshot writer.
  * Coalesces rapid concurrent writes onto a single sequential transaction loop
- * so an older slow write can never overwrite a newer state snapshot.
+ * and returns explicit success/failure status so UI never falsely reports failed writes as saved.
  */
-export async function saveKanbanSnapshot(data: KanbanData): Promise<void> {
+export async function saveKanbanSnapshot(
+  data: KanbanData,
+): Promise<SnapshotSaveResult> {
   memoryFallbackData = data;
   queuedSnapshot = data;
 
@@ -109,18 +130,24 @@ export async function saveKanbanSnapshot(data: KanbanData): Promise<void> {
     return writeDrainPromise;
   }
 
-  writeDrainPromise = (async () => {
+  writeDrainPromise = (async (): Promise<SnapshotSaveResult> => {
+    let lastResult: SnapshotSaveResult = { ok: true, errorMessage: null };
     try {
       while (queuedSnapshot !== null) {
         const target = queuedSnapshot;
         queuedSnapshot = null;
         try {
           await writeSingleSnapshotToDb(target);
-        } catch {
-          // Graceful degradation to in-memory snapshot when storage is restricted
+          lastResult = { ok: true, errorMessage: null };
+        } catch (err) {
           cachedDbPromise = null;
+          lastResult = {
+            ok: false,
+            errorMessage: describeStorageWriteError(err),
+          };
         }
       }
+      return lastResult;
     } finally {
       writeDrainPromise = null;
     }
@@ -131,6 +158,12 @@ export async function saveKanbanSnapshot(data: KanbanData): Promise<void> {
 
 export function isSnapshotWriteInFlight(): boolean {
   return writeDrainPromise !== null || queuedSnapshot !== null;
+}
+
+export function waitForPendingSnapshotWrites(): Promise<void> {
+  return writeDrainPromise
+    ? writeDrainPromise.then(() => undefined)
+    : Promise.resolve();
 }
 
 export async function loadStoredFileHandle<T = unknown>(): Promise<T | null> {

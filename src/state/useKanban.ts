@@ -5,6 +5,8 @@ import type { KanbanAction } from './kanbanReducer';
 
 export type ActiveMainView = 'board' | 'tags';
 
+export type StorageSaveStatus = 'saved' | 'saving' | 'error';
+
 export type LocalFileSyncStatus =
   | 'unsupported'
   | 'disconnected'
@@ -34,6 +36,8 @@ export interface KanbanContextValue {
   readonly isInitialSetupOpen: boolean;
   readonly isInitialSetupCompleted: boolean;
   readonly requiresResetForInitialSetup: boolean;
+  readonly storageStatus: StorageSaveStatus;
+  readonly storageErrorMessage: string | null;
   readonly localFileSync: LocalFileSyncState;
   readonly dispatch: (action: KanbanAction) => void;
   readonly selectBoard: (boardId: string) => void;
@@ -61,6 +65,8 @@ export interface KanbanContextValue {
     title: string,
   ) => string | null;
   readonly duplicateCard: (cardId: string) => string | null;
+  readonly toggleCardTag: (cardId: string, tagId: string) => void;
+  readonly exportBackupJson: () => void;
   readonly connectLocalSyncFile: () => Promise<void>;
   readonly resumeLocalSyncPermission: () => Promise<void>;
   readonly disconnectLocalSyncFile: () => Promise<void>;

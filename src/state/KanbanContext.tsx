@@ -12,6 +12,7 @@ import {
   getTodayLocalIso,
   isBoardFilterActive,
 } from '../domain/filterRules';
+import { createBackupEnvelope } from '../domain/backupSchema';
 import { createId } from '../domain/id';
 import {
   hasCompletedInitialSetup,
@@ -26,6 +27,7 @@ import {
   createInitialKanbanData,
   createTutorialPreviewKanbanData,
 } from '../domain/seed';
+import { reconcileRemoteWithLocalChanges } from '../domain/snapshotMerge';
 import {
   hasCompletedTutorial,
   markTutorialCompleted,
@@ -45,11 +47,11 @@ import {
 } from '../domain/urlRouter';
 import {
   clearStoredFileHandle,
-  isSnapshotWriteInFlight,
   loadKanbanSnapshot,
   loadStoredFileHandle,
   saveKanbanSnapshot,
   saveStoredFileHandle,
+  waitForPendingSnapshotWrites,
 } from '../infrastructure/indexedDbRepository';
 import {
   createLocalFileAutoWriter,
@@ -67,6 +69,7 @@ import {
   type ActiveMainView,
   type KanbanContextValue,
   type LocalFileSyncState,
+  type StorageSaveStatus,
 } from './useKanban';
 
 const UI_PREFS_STORAGE_KEY = 'bisue-kanban:v1:ui-prefs';
@@ -146,6 +149,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const [isInitialSetupOpen, setIsInitialSetupOpen] = useState<boolean>(false);
   const [isInitialSetupCompleted, setIsInitialSetupCompleted] =
     useState<boolean>(() => hasCompletedInitialSetup());
+  const [storageStatus, setStorageStatus] =
+    useState<StorageSaveStatus>('saved');
+  const [storageErrorMessage, setStorageErrorMessage] = useState<string | null>(
+    null,
+  );
   const [localFileSync, setLocalFileSync] = useState<LocalFileSyncState>(() => ({
     status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
     fileName: null,
@@ -154,9 +162,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }));
 
   const lastRemoteSnapshotRef = useRef<KanbanData | null>(null);
+  const lastSyncedBaseRef = useRef<KanbanData | null>(null);
+  const saveSeqRef = useRef(0);
   const tabBroadcastTimerRef = useRef<number | null>(null);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
   const openedCardViaPushRef = useRef(false);
+  const isNavigatingBackRef = useRef(false);
+  const returnCardIdFromTagsRef = useRef<string | null>(null);
   const exposedData = useMemo(
     () => (isTutorialOpen ? createTutorialPreviewKanbanData(data) : data),
     [data, isTutorialOpen],
@@ -239,13 +251,19 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       if (stored) {
         actualData = stored;
         lastRemoteSnapshotRef.current = stored;
+        lastSyncedBaseRef.current = stored;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: stored });
       } else {
         const seeded = createInitialKanbanData();
         actualData = seeded;
         lastRemoteSnapshotRef.current = seeded;
+        lastSyncedBaseRef.current = seeded;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: seeded });
-        await saveKanbanSnapshot(seeded);
+        const initSave = await saveKanbanSnapshot(seeded);
+        if (!cancelled && !initSave.ok) {
+          setStorageStatus('error');
+          setStorageErrorMessage(initSave.errorMessage);
+        }
       }
 
       const parsedOnHydrate = parseHashToRoute(readCurrentWindowHash());
@@ -310,16 +328,60 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
     void hydrate();
 
-    const syncController = createTabSyncController(() => {
-      if (isSnapshotWriteInFlight()) {
+    const clearLocalFileHandleInMemory = () => {
+      autoFileWriterRef.current?.cancelPending();
+      activeFileHandleRef.current = null;
+      isFileSyncGrantedRef.current = false;
+      setLocalFileSync({
+        status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
+        fileName: null,
+        lastSyncedAt: null,
+        errorMessage: null,
+      });
+    };
+
+    const syncController = createTabSyncController((eventType) => {
+      if (eventType === 'FILE_SYNC_UNLINKED') {
+        clearLocalFileHandleInMemory();
         return;
       }
-      void loadKanbanSnapshot().then((latest) => {
-        if (!cancelled && latest && !isSnapshotWriteInFlight()) {
-          lastRemoteSnapshotRef.current = latest;
-          rawDispatch({ type: 'REPLACE_ALL_DATA', data: latest });
-        }
-      });
+
+      if (eventType === 'SITE_RESET') {
+        clearLocalFileHandleInMemory();
+        openedCardViaPushRef.current = false;
+        returnCardIdFromTagsRef.current = null;
+        setIsInitialSetupCompleted(hasCompletedInitialSetup());
+        setIsInitialSetupOpen(false);
+        setIsTutorialOpen(false);
+        setActiveCardId(null);
+        setBoardFilter(DEFAULT_BOARD_FILTER);
+        setTempExemptIds(new Set());
+        void waitForPendingSnapshotWrites()
+          .then(() => loadKanbanSnapshot())
+          .then((latest) => {
+            if (cancelled || !latest) return;
+            lastRemoteSnapshotRef.current = latest;
+            lastSyncedBaseRef.current = latest;
+            rawDispatch({ type: 'REPLACE_ALL_DATA', data: latest });
+          });
+        return;
+      }
+
+      void waitForPendingSnapshotWrites()
+        .then(() => loadKanbanSnapshot())
+        .then((latest) => {
+          if (cancelled || !latest) return;
+          const { merged, hasLocalOverlay } = reconcileRemoteWithLocalChanges(
+            lastSyncedBaseRef.current,
+            dataRef.current,
+            latest,
+          );
+          lastSyncedBaseRef.current = merged;
+          if (!hasLocalOverlay) {
+            lastRemoteSnapshotRef.current = merged;
+          }
+          rawDispatch({ type: 'REPLACE_ALL_DATA', data: merged });
+        });
     });
     tabSyncRef.current = syncController;
 
@@ -345,6 +407,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         preferredBoardIdRef.current,
       );
 
+      isNavigatingBackRef.current = false;
       if (reconciled.cardId === null) {
         openedCardViaPushRef.current = false;
       }
@@ -361,8 +424,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     };
 
     window.addEventListener('hashchange', applyHashFromLocation);
+    window.addEventListener('popstate', applyHashFromLocation);
     return () => {
       window.removeEventListener('hashchange', applyHashFromLocation);
+      window.removeEventListener('popstate', applyHashFromLocation);
     };
   }, [isHydrated]);
 
@@ -373,7 +438,22 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     const isExactRemoteSnapshot = lastRemoteSnapshotRef.current === data;
 
     if (!isExactRemoteSnapshot) {
-      void saveKanbanSnapshot(data).then(() => {
+      const seq = ++saveSeqRef.current;
+      setStorageStatus('saving');
+
+      void saveKanbanSnapshot(data).then((result) => {
+        if (seq !== saveSeqRef.current) return;
+
+        if (!result.ok) {
+          setStorageStatus('error');
+          setStorageErrorMessage(result.errorMessage);
+          return;
+        }
+
+        lastSyncedBaseRef.current = data;
+        setStorageStatus('saved');
+        setStorageErrorMessage(null);
+
         if (tabBroadcastTimerRef.current !== null) {
           window.clearTimeout(tabBroadcastTimerRef.current);
         }
@@ -382,13 +462,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           tabSyncRef.current?.notifyDataSaved();
         }, 120);
       });
-    }
 
-    if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
-      autoFileWriterRef.current?.scheduleWrite(
-        activeFileHandleRef.current,
-        data,
-      );
+      if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
+        autoFileWriterRef.current?.scheduleWrite(
+          activeFileHandleRef.current,
+          data,
+        );
+      }
     }
   }, [data, isHydrated]);
 
@@ -418,6 +498,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   // Keep browser URL hash synchronized with current view, activeBoardId, and open card modal
   useEffect(() => {
     if (!isHydrated) return;
+    if (isNavigatingBackRef.current) {
+      isNavigatingBackRef.current = false;
+      return;
+    }
 
     const route: AppRouteState =
       activeView === 'tags'
@@ -463,6 +547,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const selectBoard = useCallback((boardId: string) => {
     runWithViewTransition(
       () => {
+        openedCardViaPushRef.current = false;
+        returnCardIdFromTagsRef.current = null;
         nextHistoryModeRef.current = 'push';
         setPreferredBoardId(boardId);
         setActiveCardId(null);
@@ -483,6 +569,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const openTagManagement = useCallback(() => {
     runWithViewTransition(
       () => {
+        returnCardIdFromTagsRef.current = isTutorialOpenRef.current
+          ? null
+          : activeCardId;
+        openedCardViaPushRef.current = false;
         nextHistoryModeRef.current = 'push';
         setActiveCardId(null);
         setActiveView('tags');
@@ -495,13 +585,25 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         focusSelectorAfter: '[data-view-heading="true"]',
       },
     );
-  }, []);
+  }, [activeCardId]);
 
   const returnToBoardView = useCallback(() => {
     runWithViewTransition(
       () => {
+        const candidateCardId = returnCardIdFromTagsRef.current;
+        returnCardIdFromTagsRef.current = null;
+        const shouldRestoreCard =
+          candidateCardId !== null &&
+          exposedDataRef.current.cards.some(
+            (c) => c.id === candidateCardId && !isCardArchived(c),
+          );
+
+        openedCardViaPushRef.current = false;
         nextHistoryModeRef.current = 'push';
         setActiveView('board');
+        if (shouldRestoreCard) {
+          setActiveCardId(candidateCardId);
+        }
       },
       {
         skip: isTutorialOpenRef.current,
@@ -515,6 +617,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       const targetCard = exposedDataRef.current.cards.find(
         (c) => c.id === cardId,
       );
+      returnCardIdFromTagsRef.current = null;
       const pushEntry = !isTutorialOpenRef.current && activeCardId === null;
       nextHistoryModeRef.current = pushEntry ? 'push' : 'replace';
       if (pushEntry) {
@@ -530,14 +633,16 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const closeCardModal = useCallback(() => {
+    returnCardIdFromTagsRef.current = null;
     if (
       openedCardViaPushRef.current &&
       !isTutorialOpenRef.current &&
       typeof window !== 'undefined'
     ) {
       openedCardViaPushRef.current = false;
-      setActiveCardId(null);
+      isNavigatingBackRef.current = true;
       nextHistoryModeRef.current = 'replace';
+      setActiveCardId(null);
       window.history.back();
       return;
     }
@@ -612,6 +717,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       markInitialSetupCompleted();
       setIsInitialSetupCompleted(true);
       setIsInitialSetupOpen(false);
+      openedCardViaPushRef.current = false;
+      returnCardIdFromTagsRef.current = null;
       nextHistoryModeRef.current = 'replace';
       setPreferredBoardId(targetBoardId);
       setActiveCardId(null);
@@ -698,6 +805,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     autoFileWriterRef.current?.cancelPending();
     activeFileHandleRef.current = null;
     isFileSyncGrantedRef.current = false;
+    tabSyncRef.current?.notifyFileSyncUnlinked();
     await clearStoredFileHandle();
     setLocalFileSync({
       status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
@@ -708,10 +816,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const resetAllSiteData = useCallback(() => {
-    // Unlink local sync file FIRST so resetting browser data never overwrites user's local backup file
+    // Unlink local sync file FIRST across this tab AND sibling tabs so resetting browser data never overwrites user's local backup file
     autoFileWriterRef.current?.cancelPending();
     activeFileHandleRef.current = null;
     isFileSyncGrantedRef.current = false;
+    tabSyncRef.current?.notifyFileSyncUnlinked();
     void clearStoredFileHandle();
     setLocalFileSync({
       status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
@@ -732,8 +841,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     const freshSeed = createInitialKanbanData();
     const initialBoardId = freshSeed.boards[0]?.id ?? null;
 
+    openedCardViaPushRef.current = false;
+    returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
+    tabSyncRef.current?.notifySiteReset();
     setSidebarCollapsed(isNarrowScreenViewport());
     setBoardFilter(DEFAULT_BOARD_FILTER);
     setTempExemptIds(new Set());
@@ -745,10 +857,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const resetAndStartInitialSetup = useCallback(() => {
-    // Unlink local sync file FIRST so resetting browser data never overwrites user's local backup file
+    // Unlink local sync file FIRST across this tab AND sibling tabs so resetting browser data never overwrites user's local backup file
     autoFileWriterRef.current?.cancelPending();
     activeFileHandleRef.current = null;
     isFileSyncGrantedRef.current = false;
+    tabSyncRef.current?.notifyFileSyncUnlinked();
     void clearStoredFileHandle();
     setLocalFileSync({
       status: isLocalFileSyncSupported() ? 'disconnected' : 'unsupported',
@@ -770,8 +883,11 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     const freshSeed = createInitialKanbanData();
     const initialBoardId = freshSeed.boards[0]?.id ?? null;
 
+    openedCardViaPushRef.current = false;
+    returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
+    tabSyncRef.current?.notifySiteReset();
     setSidebarCollapsed(isNarrowScreenViewport());
     setBoardFilter(DEFAULT_BOARD_FILTER);
     setTempExemptIds(new Set());
@@ -842,6 +958,49 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     [boardFilter],
   );
 
+  const toggleCardTag = useCallback(
+    (cardId: string, tagId: string) => {
+      const target = dataRef.current.cards.find(
+        (c) => c.id === cardId && !isCardArchived(c),
+      );
+      if (!target) return;
+
+      const hasTag = target.tagIds.includes(tagId);
+      const nextTagIds = hasTag
+        ? target.tagIds.filter((id) => id !== tagId)
+        : [...target.tagIds, tagId];
+
+      rawDispatch({
+        type: 'UPDATE_CARD',
+        cardId,
+        patch: { tagIds: nextTagIds },
+      });
+
+      if (isBoardFilterActive(boardFilter)) {
+        setTempExemptIds((prev) => {
+          if (prev.has(cardId)) return prev;
+          const next = new Set(prev);
+          next.add(cardId);
+          return next;
+        });
+      }
+    },
+    [boardFilter],
+  );
+
+  const exportBackupJson = useCallback(() => {
+    if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+    const envelope = createBackupEnvelope(dataRef.current);
+    const jsonString = JSON.stringify(envelope, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `bisue-kanban-backup-${getTodayLocalIso()}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
   const requiresResetForInitialSetup = useMemo(
     () =>
       requiresResetBeforeManualInitialSetup({
@@ -866,6 +1025,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       isInitialSetupOpen,
       isInitialSetupCompleted,
       requiresResetForInitialSetup,
+      storageStatus,
+      storageErrorMessage,
       localFileSync,
       dispatch,
       selectBoard,
@@ -887,6 +1048,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       resetBoardFilter,
       createInlineCardAtTop,
       duplicateCard,
+      toggleCardTag,
+      exportBackupJson,
       connectLocalSyncFile,
       resumeLocalSyncPermission,
       disconnectLocalSyncFile,
@@ -905,6 +1068,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       isInitialSetupOpen,
       isInitialSetupCompleted,
       requiresResetForInitialSetup,
+      storageStatus,
+      storageErrorMessage,
       localFileSync,
       dispatch,
       selectBoard,
@@ -926,6 +1091,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       resetBoardFilter,
       createInlineCardAtTop,
       duplicateCard,
+      toggleCardTag,
+      exportBackupJson,
       connectLocalSyncFile,
       resumeLocalSyncPermission,
       disconnectLocalSyncFile,

@@ -1,51 +1,118 @@
 import { createId } from '../domain/id';
 
 const SYNC_CHANNEL_NAME = 'bisue-kanban:sync-v1';
+const STORAGE_FALLBACK_KEY = 'bisue-kanban:v1:tab-sync-signal';
+
+export type TabSyncEventType =
+  | 'DATA_SAVED'
+  | 'FILE_SYNC_UNLINKED'
+  | 'SITE_RESET';
 
 interface SyncMessage {
+  readonly eventId: string;
   readonly senderTabId: string;
+  readonly type: TabSyncEventType;
   readonly updatedAt: number;
 }
 
 export interface TabSyncController {
   readonly notifyDataSaved: () => void;
+  readonly notifyFileSyncUnlinked: () => void;
+  readonly notifySiteReset: () => void;
   readonly dispose: () => void;
 }
 
 export function createTabSyncController(
-  onRemoteUpdate: () => void,
+  onRemoteEvent: (type: TabSyncEventType) => void,
 ): TabSyncController {
-  if (typeof BroadcastChannel === 'undefined') {
-    return {
-      notifyDataSaved: () => undefined,
-      dispose: () => undefined,
+  const tabId = createId('tab');
+  const seenEventIds = new Set<string>();
+
+  const rememberEventId = (eventId: string): boolean => {
+    if (seenEventIds.has(eventId)) return false;
+    seenEventIds.add(eventId);
+    if (seenEventIds.size > 120) {
+      const oldest = seenEventIds.values().next().value;
+      if (oldest !== undefined) {
+        seenEventIds.delete(oldest);
+      }
+    }
+    return true;
+  };
+
+  const handleIncomingPayload = (rawPayload: unknown) => {
+    const payload = rawPayload as Partial<SyncMessage> | null;
+    if (
+      !payload ||
+      typeof payload.senderTabId !== 'string' ||
+      payload.senderTabId === tabId ||
+      typeof payload.eventId !== 'string'
+    ) {
+      return;
+    }
+    const eventType: TabSyncEventType =
+      payload.type === 'FILE_SYNC_UNLINKED' || payload.type === 'SITE_RESET'
+        ? payload.type
+        : 'DATA_SAVED';
+
+    if (!rememberEventId(payload.eventId)) return;
+    onRemoteEvent(eventType);
+  };
+
+  const channel =
+    typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+      : null;
+
+  if (channel) {
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      handleIncomingPayload(event.data);
     };
   }
 
-  const tabId = createId('tab');
-  const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+  const handleWindowStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_FALLBACK_KEY || !event.newValue) return;
+    try {
+      const parsed: unknown = JSON.parse(event.newValue);
+      handleIncomingPayload(parsed);
+    } catch {
+      // Ignore malformed storage entries
+    }
+  };
 
-  channel.onmessage = (event: MessageEvent<unknown>) => {
-    const payload = event.data as Partial<SyncMessage> | null;
-    if (
-      payload &&
-      typeof payload.senderTabId === 'string' &&
-      payload.senderTabId !== tabId
-    ) {
-      onRemoteUpdate();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', handleWindowStorage);
+  }
+
+  const broadcast = (type: TabSyncEventType) => {
+    const msg: SyncMessage = {
+      eventId: createId('evt'),
+      senderTabId: tabId,
+      type,
+      updatedAt: Date.now(),
+    };
+    rememberEventId(msg.eventId);
+
+    if (channel) {
+      channel.postMessage(msg);
+    } else if (typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(msg));
+      } catch {
+        // Ignore restricted storage fallback failure
+      }
     }
   };
 
   return {
-    notifyDataSaved: () => {
-      const msg: SyncMessage = {
-        senderTabId: tabId,
-        updatedAt: Date.now(),
-      };
-      channel.postMessage(msg);
-    },
+    notifyDataSaved: () => broadcast('DATA_SAVED'),
+    notifyFileSyncUnlinked: () => broadcast('FILE_SYNC_UNLINKED'),
+    notifySiteReset: () => broadcast('SITE_RESET'),
     dispose: () => {
-      channel.close();
+      channel?.close();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleWindowStorage);
+      }
     },
   };
 }

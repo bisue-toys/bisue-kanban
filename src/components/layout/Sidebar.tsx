@@ -18,11 +18,7 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
-import {
-  createBackupEnvelope,
-  validateAndParseBackupJson,
-} from '../../domain/backupSchema';
-import { getTodayLocalIso } from '../../domain/filterRules';
+import { validateAndParseBackupJson } from '../../domain/backupSchema';
 import { createId } from '../../domain/id';
 import { sortByOrder } from '../../domain/orderRules';
 import type { Board, KanbanData, Workspace } from '../../domain/types';
@@ -55,6 +51,7 @@ export function Sidebar() {
     resetAndStartInitialSetup,
     resetAllSiteData,
     resetBoardFilter,
+    exportBackupJson,
     connectLocalSyncFile,
     resumeLocalSyncPermission,
     disconnectLocalSyncFile,
@@ -114,18 +111,6 @@ export function Sidebar() {
   }, [isMobileOverlayDrawer, pendingConfirm, toggleSidebarCollapsed]);
 
   const orderedWorkspaces = sortByOrder(data.workspaces);
-
-  const handleExportJson = () => {
-    const envelope = createBackupEnvelope(data);
-    const jsonString = JSON.stringify(envelope, null, 2);
-    const blob = new Blob([jsonString], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `bisue-kanban-backup-${getTodayLocalIso()}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -682,7 +667,7 @@ export function Sidebar() {
             <div className="flex gap-1.5">
               <button
                 type="button"
-                onClick={handleExportJson}
+                onClick={exportBackupJson}
                 className="flex flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 bg-white py-1.5 text-[10.5px] font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50"
               >
                 <Download className="h-3 w-3" />

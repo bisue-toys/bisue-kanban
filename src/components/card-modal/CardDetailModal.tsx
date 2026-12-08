@@ -8,11 +8,13 @@ import {
   useState,
 } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
   ChevronDown,
   Copy,
   Plus,
+  RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,11 +42,13 @@ export function CardDetailModal() {
   const {
     data,
     activeCardId,
+    storageStatus,
     dispatch,
     openCardModal,
     closeCardModal,
     openTagManagement,
     duplicateCard,
+    exportBackupJson,
   } = useKanban();
 
   const headingId = useId();
@@ -282,10 +286,30 @@ export function CardDetailModal() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2.5 py-1 text-[11.5px] font-semibold text-green-700">
-              <Check className="h-3.25 w-3.25" />
-              <span>자동 저장됨</span>
-            </span>
+            {storageStatus === 'error' ? (
+              <button
+                type="button"
+                onClick={exportBackupJson}
+                title="브라우저 로컬 저장소 쓰기 실패 — 클릭하여 JSON 백업 파일 다운로드"
+                className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-1 text-[11.5px] font-semibold text-red-700 hover:bg-red-100"
+              >
+                <AlertTriangle className="h-3.25 w-3.25" aria-hidden="true" />
+                <span>저장소 오류 · JSON 백업</span>
+              </button>
+            ) : storageStatus === 'saving' ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-semibold text-slate-600">
+                <RefreshCw
+                  className="h-3 w-3 animate-spin text-indigo-600"
+                  aria-hidden="true"
+                />
+                <span>저장 중...</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2.5 py-1 text-[11.5px] font-semibold text-green-700">
+                <Check className="h-3.25 w-3.25" aria-hidden="true" />
+                <span>자동 저장됨</span>
+              </span>
+            )}
             <form method="dialog">
               <button
                 type="submit"
@@ -494,12 +518,7 @@ export function CardDetailModal() {
                         displayCard.targetSchedule?.mode === 'range'
                           ? displayCard.targetSchedule.endDate
                           : nextStart;
-                      const nextEnd =
-                        nextStart >= '1900-01-01' && nextStart > curEnd
-                          ? nextStart
-                          : curEnd >= nextStart
-                            ? curEnd
-                            : nextStart;
+                      const nextEnd = nextStart > curEnd ? nextStart : curEnd;
                       updateSchedule({
                         mode: 'range',
                         startDate: nextStart,
@@ -523,11 +542,7 @@ export function CardDetailModal() {
                           ? displayCard.targetSchedule.startDate
                           : nextEnd;
                       const nextStart =
-                        nextEnd >= '1900-01-01' && nextEnd < curStart
-                          ? nextEnd
-                          : curStart <= nextEnd
-                            ? curStart
-                            : nextEnd;
+                        nextEnd < curStart ? nextEnd : curStart;
                       updateSchedule({
                         mode: 'range',
                         startDate: nextStart,

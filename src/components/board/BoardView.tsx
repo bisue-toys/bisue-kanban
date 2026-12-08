@@ -72,6 +72,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     openInitialSetup,
     createInlineCardAtTop,
     duplicateCard,
+    toggleCardTag,
   } = useKanban();
 
   const [isAddingLine, setIsAddingLine] = useState(false);
@@ -322,17 +323,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         duplicateCard(cardId);
       },
       onToggleCardTag: (cardId, tagId) => {
-        const target = allBoardCards.find((c) => c.id === cardId);
-        if (!target) return;
-        const hasTag = target.tagIds.includes(tagId);
-        const nextTagIds = hasTag
-          ? target.tagIds.filter((id) => id !== tagId)
-          : [...target.tagIds, tagId];
-        dispatch({
-          type: 'UPDATE_CARD',
-          cardId,
-          patch: { tagIds: nextTagIds },
-        });
+        toggleCardTag(cardId, tagId);
       },
       onOpenTagManagement: openTagManagement,
       onMoveCardToLine: (cardId, targetLineId) =>
@@ -347,9 +338,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [
       availableBoardTags,
       boardLines,
-      allBoardCards,
       dispatch,
       duplicateCard,
+      toggleCardTag,
       openTagManagement,
     ],
   );
