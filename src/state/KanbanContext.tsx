@@ -18,7 +18,11 @@ import {
   markTutorialCompleted,
   resetTutorialCompletion,
 } from '../domain/tutorialSteps';
-import type { BoardFilterState, KanbanData } from '../domain/types';
+import {
+  isCardArchived,
+  type BoardFilterState,
+  type KanbanData,
+} from '../domain/types';
 import {
   buildHashFromRoute,
   parseHashToRoute,
@@ -234,7 +238,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const resolvedActiveCard = useMemo(() => {
     if (!activeCardId) return null;
-    return data.cards.find((c) => c.id === activeCardId) ?? null;
+    return (
+      data.cards.find((c) => c.id === activeCardId && !isCardArchived(c)) ??
+      null
+    );
   }, [activeCardId, data.cards]);
 
   const activeBoardId = useMemo(() => {
@@ -438,6 +445,30 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     [boardFilter],
   );
 
+  const duplicateCard = useCallback(
+    (cardId: string): string | null => {
+      const exists = dataRef.current.cards.some((c) => c.id === cardId);
+      if (!exists) return null;
+
+      const newCardId = createId('cd');
+      rawDispatch({
+        type: 'DUPLICATE_CARD',
+        cardId,
+        newCardId,
+      });
+
+      if (isBoardFilterActive(boardFilter)) {
+        setTempExemptIds((prev) => {
+          const next = new Set(prev);
+          next.add(newCardId);
+          return next;
+        });
+      }
+      return newCardId;
+    },
+    [boardFilter],
+  );
+
   const value = useMemo<KanbanContextValue>(
     () => ({
       data,
@@ -464,6 +495,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,
+      duplicateCard,
     }),
     [
       data,
@@ -490,6 +522,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       updateBoardFilter,
       resetBoardFilter,
       createInlineCardAtTop,
+      duplicateCard,
     ],
   );
 

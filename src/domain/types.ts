@@ -46,6 +46,12 @@ export interface Card {
   readonly targetSchedule: TargetSchedule | null;
   readonly order: number;
   readonly createdAt: string;
+  readonly archivedAt?: string | null;
+  readonly archivedFromLineTitle?: string;
+}
+
+export function isCardArchived(card: Pick<Card, 'archivedAt'>): boolean {
+  return typeof card.archivedAt === 'string' && card.archivedAt.length > 0;
 }
 
 export interface Line {

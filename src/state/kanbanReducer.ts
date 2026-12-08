@@ -11,15 +11,16 @@ import {
   normalizeHexColor,
 } from '../domain/tagRules';
 import { stripBase64ImagesFromMarkdown } from '../infrastructure/htmlSanitizer';
-import type {
-  Board,
-  Card,
-  KanbanData,
-  Line,
-  Tag,
-  TagScope,
-  TargetSchedule,
-  Workspace,
+import {
+  isCardArchived,
+  type Board,
+  type Card,
+  type KanbanData,
+  type Line,
+  type Tag,
+  type TagScope,
+  type TargetSchedule,
+  type Workspace,
 } from '../domain/types';
 
 export type KanbanAction =
@@ -98,6 +99,15 @@ export type KanbanAction =
       readonly targetLineId: string;
       readonly overCardId?: string;
     }
+  | {
+      readonly type: 'DUPLICATE_CARD';
+      readonly cardId: string;
+      readonly newCardId?: string;
+    }
+  | { readonly type: 'ARCHIVE_CARD'; readonly cardId: string }
+  | { readonly type: 'ARCHIVE_CARDS_IN_LINE'; readonly lineId: string }
+  | { readonly type: 'RESTORE_ARCHIVED_CARD'; readonly cardId: string }
+  | { readonly type: 'CLEAR_ARCHIVED_CARDS'; readonly boardId: string }
   | { readonly type: 'DELETE_CARD'; readonly cardId: string }
   | {
       readonly type: 'ADD_CHECKLIST_GROUP';
@@ -360,12 +370,35 @@ export function kanbanReducer(
       };
     }
 
-    case 'DELETE_LINE':
+    case 'DELETE_LINE': {
+      const deletedLine = state.lines.find((l) => l.id === action.lineId);
+      if (!deletedLine) return state;
+
+      const remainingLines = state.lines.filter((l) => l.id !== action.lineId);
+      const fallbackBoardLine = sortByOrder(
+        remainingLines.filter((l) => l.boardId === deletedLine.boardId),
+      )[0];
+
+      const nextCards = state.cards
+        .filter((c) => c.lineId !== action.lineId || isCardArchived(c))
+        .map((c) => {
+          if (c.lineId === action.lineId && isCardArchived(c)) {
+            return {
+              ...c,
+              lineId: fallbackBoardLine ? fallbackBoardLine.id : c.lineId,
+              archivedFromLineTitle:
+                c.archivedFromLineTitle ?? deletedLine.title,
+            };
+          }
+          return c;
+        });
+
       return {
         ...state,
-        lines: state.lines.filter((l) => l.id !== action.lineId),
-        cards: state.cards.filter((c) => c.lineId !== action.lineId),
+        lines: remainingLines,
+        cards: nextCards,
       };
+    }
 
     case 'REORDER_LINES':
       return {
@@ -384,7 +417,9 @@ export function kanbanReducer(
 
       const cardId = action.id ?? createId('cd');
       const existingLineCards = sortByOrder(
-        state.cards.filter((c) => c.lineId === action.lineId),
+        state.cards.filter(
+          (c) => c.lineId === action.lineId && !isCardArchived(c),
+        ),
       );
       const shiftedOrderById = new Map<string, number>();
       existingLineCards.forEach((card, index) => {
@@ -480,6 +515,203 @@ export function kanbanReducer(
           action.activeCardId,
           action.targetLineId,
           action.overCardId,
+        ),
+      };
+
+    case 'DUPLICATE_CARD': {
+      const source = state.cards.find((c) => c.id === action.cardId);
+      if (!source) return state;
+
+      const newCardId = action.newCardId ?? createId('cd');
+      const clonedChecklists = source.checklistGroups.map((group) => ({
+        id: createId('cg'),
+        title: group.title,
+        items: group.items.map((item) => ({
+          id: createId('ci'),
+          text: item.text,
+          completed: item.completed,
+        })),
+      }));
+
+      const targetLineExists = state.lines.some(
+        (l) => l.id === source.lineId && l.boardId === source.boardId,
+      );
+      const fallbackLine = sortByOrder(
+        state.lines.filter((l) => l.boardId === source.boardId),
+      )[0];
+      const targetLineId = targetLineExists
+        ? source.lineId
+        : fallbackLine?.id ?? null;
+      if (!targetLineId) return state;
+
+      const duplicatedCard: Card = {
+        id: newCardId,
+        boardId: source.boardId,
+        lineId: targetLineId,
+        title: `${source.title} (복사본)`,
+        contentMarkdown: source.contentMarkdown,
+        tagIds: [...source.tagIds],
+        checklistGroups: clonedChecklists,
+        targetSchedule: source.targetSchedule
+          ? { ...source.targetSchedule }
+          : null,
+        order: 0,
+        createdAt: nowIso,
+        archivedAt: null,
+      };
+
+      const activeInLine = sortByOrder(
+        state.cards.filter(
+          (c) => c.lineId === targetLineId && !isCardArchived(c),
+        ),
+      );
+      const sourceIdx = activeInLine.findIndex((c) => c.id === source.id);
+      const insertAt = sourceIdx >= 0 ? sourceIdx + 1 : 0;
+
+      const nextLineCards = [...activeInLine];
+      nextLineCards.splice(insertAt, 0, duplicatedCard);
+
+      const orderMap = new Map<string, number>();
+      nextLineCards.forEach((c, idx) => orderMap.set(c.id, idx));
+
+      const updatedExisting = state.cards.map((c) => {
+        const nextOrder = orderMap.get(c.id);
+        return nextOrder !== undefined ? { ...c, order: nextOrder } : c;
+      });
+
+      const finalDuplicated: Card = {
+        ...duplicatedCard,
+        order: orderMap.get(newCardId) ?? 0,
+      };
+
+      return {
+        ...state,
+        cards: [...updatedExisting, finalDuplicated],
+      };
+    }
+
+    case 'ARCHIVE_CARD': {
+      const target = state.cards.find((c) => c.id === action.cardId);
+      if (!target || isCardArchived(target)) return state;
+
+      const originLine = state.lines.find((l) => l.id === target.lineId);
+      const remainingActiveInLine = sortByOrder(
+        state.cards.filter(
+          (c) =>
+            c.lineId === target.lineId &&
+            c.id !== target.id &&
+            !isCardArchived(c),
+        ),
+      );
+      const orderMap = new Map<string, number>();
+      remainingActiveInLine.forEach((c, idx) => orderMap.set(c.id, idx));
+
+      return {
+        ...state,
+        cards: state.cards.map((c) => {
+          if (c.id === target.id) {
+            return {
+              ...c,
+              archivedAt: nowIso,
+              archivedFromLineTitle:
+                originLine?.title ?? c.archivedFromLineTitle,
+            };
+          }
+          const nextOrder = orderMap.get(c.id);
+          return nextOrder !== undefined ? { ...c, order: nextOrder } : c;
+        }),
+      };
+    }
+
+    case 'ARCHIVE_CARDS_IN_LINE': {
+      const originLine = state.lines.find((l) => l.id === action.lineId);
+      if (!originLine) return state;
+
+      const hasActive = state.cards.some(
+        (c) => c.lineId === action.lineId && !isCardArchived(c),
+      );
+      if (!hasActive) return state;
+
+      return {
+        ...state,
+        cards: state.cards.map((c) =>
+          c.lineId === action.lineId && !isCardArchived(c)
+            ? {
+                ...c,
+                archivedAt: nowIso,
+                archivedFromLineTitle: originLine.title,
+              }
+            : c,
+        ),
+      };
+    }
+
+    case 'RESTORE_ARCHIVED_CARD': {
+      const target = state.cards.find((c) => c.id === action.cardId);
+      if (!target || !isCardArchived(target)) return state;
+
+      const sameLineExists = state.lines.some(
+        (l) => l.id === target.lineId && l.boardId === target.boardId,
+      );
+      const boardLines = sortByOrder(
+        state.lines.filter((l) => l.boardId === target.boardId),
+      );
+
+      let nextLines = state.lines;
+      let targetLineId = target.lineId;
+
+      if (!sameLineExists) {
+        if (boardLines.length > 0) {
+          targetLineId = boardLines[0]!.id;
+        } else {
+          const recreatedLine: Line = {
+            id: createId('ln'),
+            boardId: target.boardId,
+            title: target.archivedFromLineTitle ?? '할일',
+            order: 0,
+          };
+          nextLines = [...state.lines, recreatedLine];
+          targetLineId = recreatedLine.id;
+        }
+      }
+
+      const existingActiveInTarget = sortByOrder(
+        state.cards.filter(
+          (c) =>
+            c.lineId === targetLineId &&
+            c.id !== target.id &&
+            !isCardArchived(c),
+        ),
+      );
+      const shiftedOrderMap = new Map<string, number>();
+      existingActiveInTarget.forEach((c, idx) =>
+        shiftedOrderMap.set(c.id, idx + 1),
+      );
+
+      return {
+        ...state,
+        lines: nextLines,
+        cards: state.cards.map((c) => {
+          if (c.id === target.id) {
+            return {
+              ...c,
+              lineId: targetLineId,
+              order: 0,
+              archivedAt: null,
+              archivedFromLineTitle: undefined,
+            };
+          }
+          const nextOrder = shiftedOrderMap.get(c.id);
+          return nextOrder !== undefined ? { ...c, order: nextOrder } : c;
+        }),
+      };
+    }
+
+    case 'CLEAR_ARCHIVED_CARDS':
+      return {
+        ...state,
+        cards: state.cards.filter(
+          (c) => !(c.boardId === action.boardId && isCardArchived(c)),
         ),
       };
 

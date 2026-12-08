@@ -1,5 +1,5 @@
 import { sortByOrder } from './orderRules';
-import type { KanbanData } from './types';
+import { isCardArchived, type KanbanData } from './types';
 
 export interface AppRouteState {
   readonly view: 'board' | 'tags';
@@ -134,7 +134,9 @@ export function reconcileRouteWithData(
   }
 
   if (route.cardId) {
-    const matchedCard = data.cards.find((card) => card.id === route.cardId);
+    const matchedCard = data.cards.find(
+      (card) => card.id === route.cardId && !isCardArchived(card),
+    );
     if (matchedCard) {
       return {
         view: 'board',

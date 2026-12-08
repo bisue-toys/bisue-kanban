@@ -33,6 +33,7 @@ export interface KanbanContextValue {
     lineId: string,
     title: string,
   ) => string | null;
+  readonly duplicateCard: (cardId: string) => string | null;
 }
 
 export const KanbanContext = createContext<KanbanContextValue | null>(null);

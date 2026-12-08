@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { sortByOrder } from '../../domain/orderRules';
+import { isCardArchived } from '../../domain/types';
 import {
   computeCoachmarkPosition,
   TUTORIAL_STEPS,
@@ -85,7 +86,9 @@ export function OnboardingTutorial() {
         let sampleCardId: string | null = null;
         for (const line of boardLines) {
           const firstInLine = sortByOrder(
-            data.cards.filter((c) => c.lineId === line.id),
+            data.cards.filter(
+              (c) => c.lineId === line.id && !isCardArchived(c),
+            ),
           )[0];
           if (firstInLine) {
             sampleCardId = firstInLine.id;

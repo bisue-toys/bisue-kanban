@@ -23,7 +23,7 @@ import {
   isBoardFilterActive,
 } from '../../domain/filterRules';
 import { sortByOrder } from '../../domain/orderRules';
-import type { Board, Tag } from '../../domain/types';
+import { isCardArchived, type Board, type Tag } from '../../domain/types';
 import { useKanban } from '../../state/useKanban';
 import { InlineTextInput } from '../ui/InlineTextInput';
 import { BoardFilterBar } from './BoardFilterBar';
@@ -91,7 +91,8 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   );
 
   const allBoardCards = useMemo(
-    () => data.cards.filter((c) => c.boardId === board.id),
+    () =>
+      data.cards.filter((c) => c.boardId === board.id && !isCardArchived(c)),
     [data.cards, board.id],
   );
 

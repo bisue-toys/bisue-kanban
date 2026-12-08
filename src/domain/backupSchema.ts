@@ -269,9 +269,25 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
       return { ok: false, error: '카드 필수 필드(id, boardId, lineId, title)가 유효하지 않습니다.' };
     }
 
+    const archivedAt =
+      typeof item.archivedAt === 'string' && item.archivedAt.trim().length > 0
+        ? item.archivedAt.trim()
+        : null;
+    const archivedFromLineTitle =
+      typeof item.archivedFromLineTitle === 'string' &&
+      item.archivedFromLineTitle.trim().length > 0
+        ? item.archivedFromLineTitle.trim()
+        : undefined;
+
     const board = boardById.get(boardId);
     const line = lineById.get(lineId);
-    if (!board || !line || line.boardId !== boardId) {
+    if (!board || (!archivedAt && (!line || line.boardId !== boardId))) {
+      return {
+        ok: false,
+        error: `카드("${title}")의 소속 보드와 라인 참조가 일치하지 않습니다.`,
+      };
+    }
+    if (line && line.boardId !== boardId) {
       return {
         ok: false,
         error: `카드("${title}")의 소속 보드와 라인 참조가 일치하지 않습니다.`,
@@ -362,6 +378,8 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
         typeof item.createdAt === 'string'
           ? item.createdAt
           : new Date().toISOString(),
+      ...(archivedAt ? { archivedAt } : {}),
+      ...(archivedAt && archivedFromLineTitle ? { archivedFromLineTitle } : {}),
     });
   }
 

@@ -272,4 +272,91 @@ describe('kanbanReducer & backupSchema', () => {
     const brokenResult = validateAndParseBackupJson(JSON.stringify(broken));
     expect(brokenResult.ok).toBe(false);
   });
+
+  it('duplicates a card right below the source with cloned checklist IDs and properties', () => {
+    let state = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const source = state.cards.find((c) => c.checklistGroups.length > 0)!;
+    expect(source).toBeDefined();
+
+    state = kanbanReducer(state, {
+      type: 'DUPLICATE_CARD',
+      cardId: source.id,
+      newCardId: 'cd_dup_test',
+    });
+
+    const dup = state.cards.find((c) => c.id === 'cd_dup_test')!;
+    expect(dup).toBeDefined();
+    expect(dup.title).toBe(`${source.title} (복사본)`);
+    expect(dup.lineId).toBe(source.lineId);
+    expect(dup.contentMarkdown).toBe(source.contentMarkdown);
+    expect(dup.tagIds).toEqual(source.tagIds);
+    expect(dup.targetSchedule).toEqual(source.targetSchedule);
+    expect(dup.checklistGroups.length).toBe(source.checklistGroups.length);
+    expect(dup.checklistGroups[0]!.id).not.toBe(source.checklistGroups[0]!.id);
+    expect(dup.checklistGroups[0]!.items.map((i) => i.text)).toEqual(
+      source.checklistGroups[0]!.items.map((i) => i.text),
+    );
+
+    const lineCards = state.cards
+      .filter((c) => c.lineId === source.lineId && !c.archivedAt)
+      .sort((a, b) => a.order - b.order);
+    const srcIdx = lineCards.findIndex((c) => c.id === source.id);
+    expect(lineCards[srcIdx + 1]?.id).toBe('cd_dup_test');
+  });
+
+  it('archives single cards and entire lines, preserves archive on line deletion, restores, and round-trips JSON', () => {
+    let state = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const targetCard = state.cards[0]!;
+    const originLine = state.lines.find((l) => l.id === targetCard.lineId)!;
+
+    // 1. Single card archive
+    state = kanbanReducer(state, {
+      type: 'ARCHIVE_CARD',
+      cardId: targetCard.id,
+    });
+    const archivedCard = state.cards.find((c) => c.id === targetCard.id)!;
+    expect(Boolean(archivedCard.archivedAt)).toBe(true);
+    expect(archivedCard.archivedFromLineTitle).toBe(originLine.title);
+
+    // 2. Delete original line — archived card remains preserved in board archive
+    state = kanbanReducer(state, {
+      type: 'DELETE_LINE',
+      lineId: originLine.id,
+    });
+    expect(state.cards.some((c) => c.id === targetCard.id)).toBe(true);
+
+    // 3. Round-trip backup JSON with archived card
+    const envelope = createBackupEnvelope(state, '2026-12-09T00:00:00Z');
+    const parsed = validateAndParseBackupJson(JSON.stringify(envelope));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const roundTripped = parsed.data.cards.find((c) => c.id === targetCard.id)!;
+      expect(Boolean(roundTripped.archivedAt)).toBe(true);
+      expect(roundTripped.archivedFromLineTitle).toBe(originLine.title);
+    }
+
+    // 4. Restore archived card -> falls back to remaining first line on board
+    state = kanbanReducer(state, {
+      type: 'RESTORE_ARCHIVED_CARD',
+      cardId: targetCard.id,
+    });
+    const restored = state.cards.find((c) => c.id === targetCard.id)!;
+    expect(restored.archivedAt).toBeNull();
+    expect(state.lines.some((l) => l.id === restored.lineId)).toBe(true);
+
+    // 5. Archive all cards in a line & clear board archive
+    state = kanbanReducer(state, {
+      type: 'ARCHIVE_CARDS_IN_LINE',
+      lineId: restored.lineId,
+    });
+    expect(
+      state.cards.some((c) => c.lineId === restored.lineId && !c.archivedAt),
+    ).toBe(false);
+
+    state = kanbanReducer(state, {
+      type: 'CLEAR_ARCHIVED_CARDS',
+      boardId: restored.boardId,
+    });
+    expect(state.cards.some((c) => Boolean(c.archivedAt))).toBe(false);
+  });
 });

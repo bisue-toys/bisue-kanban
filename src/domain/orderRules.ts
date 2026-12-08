@@ -1,4 +1,4 @@
-import type { Card, Line } from './types';
+import { isCardArchived, type Card, type Line } from './types';
 
 export function sortByOrder<T extends { readonly order: number }>(
   items: readonly T[],
@@ -38,7 +38,7 @@ export function reorderBoardLines(
 }
 
 /**
- * Moves or reorders a card within a line or across lines.
+ * Moves or reorders an active card within a line or across lines.
  * Preserves deterministic ordering even when filters hide intermediate cards
  * by inserting directly before/after the target `overCardId` in the full line order.
  */
@@ -48,7 +48,9 @@ export function moveOrReorderCard(
   targetLineId: string,
   overCardId?: string,
 ): Card[] {
-  const activeCard = allCards.find((c) => c.id === activeCardId);
+  const activeCard = allCards.find(
+    (c) => c.id === activeCardId && !isCardArchived(c),
+  );
   if (!activeCard) return [...allCards];
 
   const sourceLineId = activeCard.lineId;
@@ -57,7 +59,7 @@ export function moveOrReorderCard(
     if (!overCardId || overCardId === activeCardId) return [...allCards];
 
     const lineCards = sortByOrder(
-      allCards.filter((c) => c.lineId === sourceLineId),
+      allCards.filter((c) => c.lineId === sourceLineId && !isCardArchived(c)),
     );
     const fromIdx = lineCards.findIndex((c) => c.id === activeCardId);
     const toIdx = lineCards.findIndex((c) => c.id === overCardId);
@@ -79,10 +81,20 @@ export function moveOrReorderCard(
 
   // Moving across different lines
   const sourceRemaining = sortByOrder(
-    allCards.filter((c) => c.lineId === sourceLineId && c.id !== activeCardId),
+    allCards.filter(
+      (c) =>
+        c.lineId === sourceLineId &&
+        c.id !== activeCardId &&
+        !isCardArchived(c),
+    ),
   );
   const targetCards = sortByOrder(
-    allCards.filter((c) => c.lineId === targetLineId && c.id !== activeCardId),
+    allCards.filter(
+      (c) =>
+        c.lineId === targetLineId &&
+        c.id !== activeCardId &&
+        !isCardArchived(c),
+    ),
   );
 
   const movedCard: Card = { ...activeCard, lineId: targetLineId };
