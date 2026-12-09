@@ -24,6 +24,15 @@ export function getTodayLocalIso(now: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export function isValidTargetSchedule(schedule: TargetSchedule): boolean {
+  if (schedule.mode === 'single') {
+    return isValidIsoDate(schedule.date);
+  }
+  return (
+    isValidIsoDate(schedule.startDate) && isValidIsoDate(schedule.endDate)
+  );
+}
+
 export function normalizeTargetSchedule(
   schedule: TargetSchedule,
 ): TargetSchedule {
@@ -89,21 +98,40 @@ export function getWeekBoundsMondayToSunday(todayIso: string): {
 
 export function stripMarkdownToPlainText(markdown: string): string {
   if (!markdown) return '';
-  return markdown
-    .replace(/```[\s\S]*?```/g, (block) =>
-      block.replace(/```\w*\n?/g, '').replace(/```/g, ''),
-    )
+
+  // Extract fenced and inline code tokens first so snake_case / pointer identifiers (`VITE_BASE_PATH`, `a * b`) stay intact
+  const preservedCodeTokens: string[] = [];
+  const withCodePlaceholders = markdown
+    .replace(/```[\w+-]*\n?([\s\S]*?)```/g, (_full, codeBody: string) => {
+      const idx = preservedCodeTokens.push(codeBody) - 1;
+      return ` @@KBCODETOKEN${idx}@@ `;
+    })
+    .replace(/`([^`\n]+)`/g, (_full, inlineCode: string) => {
+      const idx = preservedCodeTokens.push(inlineCode) - 1;
+      return ` @@KBCODETOKEN${idx}@@ `;
+    });
+
+  const stripped = withCodePlaceholders
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/?[a-z][a-z0-9-]*\b[^<>]*>/gi, ' ')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/^\s*\d+\.\s+/gm, '')
     .replace(/^\|?[\s:-]+\|[\s|:-]*$/gm, ' ')
     .replace(/\|/g, ' ')
-    .replace(/(\*\*|__|~~|\*|_)/g, '')
-    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .replace(/~~([^~\n]+)~~/g, '$1')
+    .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2')
+    .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2');
+
+  return stripped
+    .replace(/@@KBCODETOKEN(\d+)@@/g, (_full, rawIdx: string) => {
+      return preservedCodeTokens[Number(rawIdx)] ?? '';
+    })
     .replace(/\s+/g, ' ')
     .trim();
 }

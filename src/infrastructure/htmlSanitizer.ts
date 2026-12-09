@@ -22,6 +22,8 @@ const ALLOWED_MARKDOWN_HTML_ELEMENTS = [
   'h2',
   'h3',
   'h4',
+  'h5',
+  'h6',
   'ul',
   'ol',
   'li',
@@ -230,16 +232,32 @@ function getTurndownService(): TurndownService {
   return turndownInstance;
 }
 
+const FORBIDDEN_ACTIVE_HTML_TAGS = [
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'applet',
+  'meta',
+  'link',
+  'form',
+];
+
 export function sanitizeHtmlString(dirtyHtml: string): string {
   ensureDomPurifyHooks();
 
+  // Keep DOMPurify's default `KEEP_CONTENT: true` so benign disallowed wrapper tags
+  // (or prose `<GenericType>` angle brackets parsed as unknown tags) never strip following text,
+  // while active script/style/embed elements and their contents remain completely stripped.
   const cleaned = DOMPurify.sanitize(dirtyHtml, {
     ALLOWED_TAGS: [...ALLOWED_MARKDOWN_HTML_ELEMENTS, '#text'],
     ALLOWED_ATTR: ALLOWED_MARKDOWN_HTML_ATTRIBUTES,
     ALLOWED_URI_REGEXP: SAFE_EXTERNAL_URI_REGEX,
+    FORBID_TAGS: FORBIDDEN_ACTIVE_HTML_TAGS,
+    FORBID_CONTENTS: FORBIDDEN_ACTIVE_HTML_TAGS,
     ALLOW_ARIA_ATTR: false,
     ALLOW_DATA_ATTR: false,
-    KEEP_CONTENT: false,
   });
 
   return cleaned.replace(

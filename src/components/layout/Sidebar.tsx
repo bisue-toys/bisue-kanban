@@ -52,6 +52,7 @@ export function Sidebar() {
     resetAndStartInitialSetup,
     resetAllSiteData,
     resetBoardFilter,
+    replaceAllDataAuthoritatively,
     exportBackupJson,
     connectLocalSyncFile,
     resumeLocalSyncPermission,
@@ -790,10 +791,7 @@ export function Sidebar() {
         onCancel={() => setPendingConfirm(null)}
         onConfirm={() => {
           if (pendingConfirm?.kind === 'import-json') {
-            dispatch({
-              type: 'REPLACE_ALL_DATA',
-              data: pendingConfirm.nextData,
-            });
+            replaceAllDataAuthoritatively(pendingConfirm.nextData);
             resetBoardFilter();
           }
           setPendingConfirm(null);

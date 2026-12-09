@@ -1,3 +1,4 @@
+import { reconcileRemoteWithLocalChanges } from '../domain/snapshotMerge';
 import type { KanbanData } from '../domain/types';
 
 /**
@@ -10,20 +11,65 @@ const STORE_NAME = 'kanban_snapshots';
 const PRIMARY_RECORD_KEY = 'bisue-kanban:v1:snapshot';
 const LOCAL_FILE_HANDLE_KEY = 'bisue-kanban:v1:local-file-handle';
 
+export interface SaveSnapshotOptions {
+  readonly baseSnapshot?: KanbanData | null;
+  readonly forceOverwrite?: boolean;
+}
+
 export type SnapshotSaveResult =
-  | { readonly ok: true; readonly errorMessage: null }
+  | {
+      readonly ok: true;
+      readonly errorMessage: null;
+      readonly persistedSnapshot: KanbanData;
+      readonly mergedWithDisk: boolean;
+    }
   | { readonly ok: false; readonly errorMessage: string };
+
+interface QueuedSaveJob {
+  readonly snapshot: KanbanData;
+  readonly baseSnapshot: KanbanData | null;
+  readonly forceOverwrite: boolean;
+}
 
 let memoryFallbackData: KanbanData | null = null;
 let memoryFallbackFileHandle: unknown = null;
 let simulateWriteFailureForTest = false;
 
 let cachedDbPromise: Promise<IDBDatabase> | null = null;
-let queuedSnapshot: KanbanData | null = null;
+let queuedJob: QueuedSaveJob | null = null;
 let writeDrainPromise: Promise<SnapshotSaveResult> | null = null;
 
 export function __setIndexedDbWriteFailureForTests(shouldFail: boolean): void {
   simulateWriteFailureForTest = shouldFail;
+}
+
+export async function __resetIndexedDbRepositoryForTests(): Promise<void> {
+  simulateWriteFailureForTest = false;
+  queuedJob = null;
+  if (writeDrainPromise) {
+    await writeDrainPromise.catch(() => undefined);
+  }
+  memoryFallbackData = null;
+  memoryFallbackFileHandle = null;
+
+  if (cachedDbPromise) {
+    try {
+      const db = await cachedDbPromise;
+      db.close();
+    } catch {
+      // Ignore already failed connection
+    }
+    cachedDbPromise = null;
+  }
+
+  if (typeof indexedDB !== 'undefined') {
+    await new Promise<void>((resolve) => {
+      const delReq = indexedDB.deleteDatabase(DB_NAME);
+      delReq.onsuccess = () => resolve();
+      delReq.onerror = () => resolve();
+      delReq.onblocked = () => resolve();
+    });
+  }
 }
 
 function describeStorageWriteError(err: unknown): string {
@@ -75,17 +121,60 @@ function getKanbanDatabase(): Promise<IDBDatabase> {
   return cachedDbPromise;
 }
 
-async function writeSingleSnapshotToDb(snapshot: KanbanData): Promise<void> {
+/**
+ * Executes an atomic read-merge-write inside a single IndexedDB `readwrite` transaction.
+ * Because IndexedDB serializes `readwrite` transactions across all tabs on the same origin,
+ * reading `store.get` and merging against `baseSnapshot` before `store.put` makes it
+ * impossible for a tab with a slightly stale base to overwrite sibling-tab edits.
+ */
+async function writeSingleSnapshotToDb(job: QueuedSaveJob): Promise<{
+  readonly persistedSnapshot: KanbanData;
+  readonly mergedWithDisk: boolean;
+}> {
   if (simulateWriteFailureForTest) {
     throw new DOMException('Simulated quota failure', 'QuotaExceededError');
   }
+
   const db = await getKanbanDatabase();
-  await new Promise<void>((resolve, reject) => {
+  return await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    store.put(snapshot, PRIMARY_RECORD_KEY);
 
-    tx.oncomplete = () => resolve();
+    let finalSnapshot = job.snapshot;
+    let mergedWithDisk = false;
+
+    if (job.forceOverwrite || !job.baseSnapshot) {
+      store.put(finalSnapshot, PRIMARY_RECORD_KEY);
+    } else {
+      const getReq = store.get(PRIMARY_RECORD_KEY);
+      getReq.onsuccess = () => {
+        const diskSnapshot = getReq.result as KanbanData | undefined;
+        if (
+          diskSnapshot &&
+          diskSnapshot !== job.baseSnapshot &&
+          JSON.stringify(diskSnapshot) !== JSON.stringify(job.baseSnapshot)
+        ) {
+          const reconciled = reconcileRemoteWithLocalChanges(
+            job.baseSnapshot,
+            job.snapshot,
+            diskSnapshot,
+          );
+          finalSnapshot = reconciled.merged;
+          mergedWithDisk =
+            JSON.stringify(finalSnapshot) !== JSON.stringify(job.snapshot);
+        }
+        store.put(finalSnapshot, PRIMARY_RECORD_KEY);
+      };
+      getReq.onerror = () => {
+        reject(
+          getReq.error ??
+            new Error('Failed to read existing IndexedDB snapshot before write.'),
+        );
+      };
+    }
+
+    tx.oncomplete = () =>
+      resolve({ persistedSnapshot: finalSnapshot, mergedWithDisk });
     tx.onerror = () =>
       reject(tx.error ?? new Error('Failed to write IndexedDB snapshot.'));
     tx.onabort = () =>
@@ -116,29 +205,57 @@ export async function loadKanbanSnapshot(): Promise<KanbanData | null> {
 }
 
 /**
- * Strictly serialized latest-wins IndexedDB snapshot writer.
- * Coalesces rapid concurrent writes onto a single sequential transaction loop
- * and returns explicit success/failure status so UI never falsely reports failed writes as saved.
+ * Strictly serialized latest-wins + atomic cross-tab read-merge-write IndexedDB writer.
  */
 export async function saveKanbanSnapshot(
   data: KanbanData,
+  options: SaveSnapshotOptions = {},
 ): Promise<SnapshotSaveResult> {
   memoryFallbackData = data;
-  queuedSnapshot = data;
+  const preserveInitialBase =
+    queuedJob !== null && !options.forceOverwrite && !queuedJob.forceOverwrite
+      ? queuedJob.baseSnapshot
+      : (options.baseSnapshot ?? null);
+
+  queuedJob = {
+    snapshot: data,
+    baseSnapshot: preserveInitialBase,
+    forceOverwrite: Boolean(options.forceOverwrite),
+  };
 
   if (writeDrainPromise) {
     return writeDrainPromise;
   }
 
   writeDrainPromise = (async (): Promise<SnapshotSaveResult> => {
-    let lastResult: SnapshotSaveResult = { ok: true, errorMessage: null };
+    let lastResult: SnapshotSaveResult = {
+      ok: true,
+      errorMessage: null,
+      persistedSnapshot: data,
+      mergedWithDisk: false,
+    };
+
     try {
-      while (queuedSnapshot !== null) {
-        const target = queuedSnapshot;
-        queuedSnapshot = null;
+      while (queuedJob !== null) {
+        const targetJob = queuedJob;
+        queuedJob = null;
         try {
-          await writeSingleSnapshotToDb(target);
-          lastResult = { ok: true, errorMessage: null };
+          const outcome = await writeSingleSnapshotToDb(targetJob);
+          memoryFallbackData = outcome.persistedSnapshot;
+          // If another local edit queued while this tx was running, advance its base to what actually landed on disk
+          const nextPending = queuedJob as QueuedSaveJob | null;
+          if (nextPending !== null && !nextPending.forceOverwrite) {
+            queuedJob = {
+              ...nextPending,
+              baseSnapshot: outcome.persistedSnapshot,
+            };
+          }
+          lastResult = {
+            ok: true,
+            errorMessage: null,
+            persistedSnapshot: outcome.persistedSnapshot,
+            mergedWithDisk: outcome.mergedWithDisk,
+          };
         } catch (err) {
           cachedDbPromise = null;
           lastResult = {
@@ -157,7 +274,7 @@ export async function saveKanbanSnapshot(
 }
 
 export function isSnapshotWriteInFlight(): boolean {
-  return writeDrainPromise !== null || queuedSnapshot !== null;
+  return writeDrainPromise !== null || queuedJob !== null;
 }
 
 export function waitForPendingSnapshotWrites(): Promise<void> {

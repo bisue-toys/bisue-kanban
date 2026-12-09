@@ -473,6 +473,16 @@ dialog.tutorial-dialog::backdrop {
   line-height: 1.45;
 }
 
+.tiptap-editor .ProseMirror h4,
+.tiptap-editor .ProseMirror h5,
+.tiptap-editor .ProseMirror h6 {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0.55rem 0 0.3rem;
+  line-height: 1.5;
+}
+
 .tiptap-editor .ProseMirror p {
   margin: 0.35rem 0;
 }

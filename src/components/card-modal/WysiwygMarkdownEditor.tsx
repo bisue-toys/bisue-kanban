@@ -62,6 +62,22 @@ export interface WysiwygMarkdownEditorProps {
   readonly onChangeMarkdown: (nextMarkdown: string) => void;
 }
 
+const CODE_LANGUAGE_OPTIONS: readonly {
+  readonly value: string;
+  readonly label: string;
+}[] = [
+  { value: '', label: '언어 없음' },
+  { value: 'ts', label: 'TypeScript' },
+  { value: 'tsx', label: 'TSX' },
+  { value: 'js', label: 'JavaScript' },
+  { value: 'python', label: 'Python' },
+  { value: 'html', label: 'HTML' },
+  { value: 'css', label: 'CSS' },
+  { value: 'json', label: 'JSON' },
+  { value: 'bash', label: 'Bash' },
+  { value: 'sql', label: 'SQL' },
+];
+
 export function WysiwygMarkdownEditor({
   cardId,
   markdown,
@@ -98,7 +114,7 @@ export function WysiwygMarkdownEditor({
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
       }),
       Placeholder.configure({
         placeholder:
@@ -205,28 +221,53 @@ export function WysiwygMarkdownEditor({
 
   const applyLink = () => {
     const trimmed = linkUrlInput.trim();
-    if (/^(javascript|vbscript|data):/i.test(trimmed)) {
-      setPopoverError('지원하지 않는 URL 형식입니다. https:// 주소를 입력해 주세요.');
+    if (!trimmed) {
+      editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      setActivePopover(null);
+      setLinkUrlInput('');
+      setPopoverError(null);
       return;
     }
 
-    if (!trimmed) {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    } else if (/^(https?:\/\/|mailto:)/i.test(trimmed)) {
-      editor
-        .chain()
-        .focus()
-        .extendMarkRange('link')
-        .setLink({ href: trimmed })
-        .run();
-    } else {
-      editor
-        .chain()
-        .focus()
-        .extendMarkRange('link')
-        .setLink({ href: `https://${trimmed}` })
-        .run();
+    if (
+      /^(javascript|vbscript|data):/i.test(trimmed) ||
+      trimmed.startsWith('/') ||
+      trimmed.startsWith('#') ||
+      (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) &&
+        !/^(https?:\/\/|mailto:)/i.test(trimmed))
+    ) {
+      setPopoverError(
+        '외부 링크는 https://, http:// 또는 mailto: 형식만 지원합니다.',
+      );
+      return;
     }
+
+    const candidateHref = /^(https?:\/\/|mailto:)/i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+
+    if (!/^mailto:[^\s@]+@[^\s@]+$/i.test(candidateHref)) {
+      try {
+        const parsedUrl = new URL(candidateHref);
+        if (
+          (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+          !parsedUrl.hostname.includes('.')
+        ) {
+          setPopoverError('유효한 도메인을 포함한 URL(예: https://example.com)을 입력해 주세요.');
+          return;
+        }
+      } catch {
+        setPopoverError('유효한 URL 형식(예: https://example.com)을 입력해 주세요.');
+        return;
+      }
+    }
+
+    editor
+      .chain()
+      .focus()
+      .extendMarkRange('link')
+      .setLink({ href: candidateHref })
+      .run();
     setActivePopover(null);
     setLinkUrlInput('');
     setPopoverError(null);
@@ -462,6 +503,36 @@ export function WysiwygMarkdownEditor({
           <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
+              aria-label="열 왼쪽 정렬"
+              onClick={() =>
+                editor.chain().focus().setCellAttribute('align', 'left').run()
+              }
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              좌정렬
+            </button>
+            <button
+              type="button"
+              aria-label="열 가운데 정렬"
+              onClick={() =>
+                editor.chain().focus().setCellAttribute('align', 'center').run()
+              }
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              중앙
+            </button>
+            <button
+              type="button"
+              aria-label="열 오른쪽 정렬"
+              onClick={() =>
+                editor.chain().focus().setCellAttribute('align', 'right').run()
+              }
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              우정렬
+            </button>
+            <button
+              type="button"
               aria-label="표 행 추가"
               onClick={() => editor.chain().focus().addRowAfter().run()}
               className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50"
@@ -500,6 +571,42 @@ export function WysiwygMarkdownEditor({
             >
               표 삭제
             </button>
+          </div>
+        ) : isCodeBlock ? (
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor={`code-lang-${cardId}`}
+              className="text-[10.5px] font-semibold text-slate-500"
+            >
+              코드 언어
+            </label>
+            <select
+              id={`code-lang-${cardId}`}
+              aria-label="코드 블록 언어 선택"
+              value={
+                ((editor.getAttributes('codeBlock').language as
+                  | string
+                  | null
+                  | undefined) ?? '')
+              }
+              onChange={(e) => {
+                const lang = e.target.value;
+                editor
+                  .chain()
+                  .focus()
+                  .updateAttributes('codeBlock', {
+                    language: lang || null,
+                  })
+                  .run();
+              }}
+              className="min-h-6 rounded border border-slate-200 bg-white px-1.75 py-0.5 text-[10.5px] font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              {CODE_LANGUAGE_OPTIONS.map((opt) => (
+                <option key={opt.value || 'plain'} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
         ) : (
           <span className="hidden text-[11px] font-medium text-slate-500 xl:inline">

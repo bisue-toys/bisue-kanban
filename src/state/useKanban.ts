@@ -66,6 +66,7 @@ export interface KanbanContextValue {
   ) => string | null;
   readonly duplicateCard: (cardId: string) => string | null;
   readonly toggleCardTag: (cardId: string, tagId: string) => void;
+  readonly replaceAllDataAuthoritatively: (nextData: KanbanData) => void;
   readonly exportBackupJson: () => void;
   readonly connectLocalSyncFile: () => Promise<void>;
   readonly resumeLocalSyncPermission: () => Promise<void>;

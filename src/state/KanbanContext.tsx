@@ -163,15 +163,18 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
   const lastRemoteSnapshotRef = useRef<KanbanData | null>(null);
   const lastSyncedBaseRef = useRef<KanbanData | null>(null);
+  const forceNextSaveOverwriteRef = useRef(false);
   const saveSeqRef = useRef(0);
-  const tabBroadcastTimerRef = useRef<number | null>(null);
   const nextHistoryModeRef = useRef<'push' | 'replace'>('replace');
   const openedCardViaPushRef = useRef(false);
   const isNavigatingBackRef = useRef(false);
   const returnCardIdFromTagsRef = useRef<string | null>(null);
   const exposedData = useMemo(
-    () => (isTutorialOpen ? createTutorialPreviewKanbanData(data) : data),
-    [data, isTutorialOpen],
+    () =>
+      isTutorialOpen
+        ? createTutorialPreviewKanbanData(data, undefined, preferredBoardId)
+        : data,
+    [data, isTutorialOpen, preferredBoardId],
   );
   const dataRef = useRef<KanbanData>(data);
   dataRef.current = data;
@@ -259,7 +262,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         lastRemoteSnapshotRef.current = seeded;
         lastSyncedBaseRef.current = seeded;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: seeded });
-        const initSave = await saveKanbanSnapshot(seeded);
+        const initSave = await saveKanbanSnapshot(seeded, {
+          forceOverwrite: true,
+        });
         if (!cancelled && !initSave.ok) {
           setStorageStatus('error');
           setStorageErrorMessage(initSave.errorMessage);
@@ -388,9 +393,6 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       cancelled = true;
       syncController.dispose();
-      if (tabBroadcastTimerRef.current !== null) {
-        window.clearTimeout(tabBroadcastTimerRef.current);
-      }
       autoFileWriterRef.current?.cancelPending();
     };
   }, [initialPrefs.activeBoardId]);
@@ -439,28 +441,38 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
     if (!isExactRemoteSnapshot) {
       const seq = ++saveSeqRef.current;
+      const forceOverwrite = forceNextSaveOverwriteRef.current;
+      forceNextSaveOverwriteRef.current = false;
+      const baseForSave = lastSyncedBaseRef.current;
       setStorageStatus('saving');
 
-      void saveKanbanSnapshot(data).then((result) => {
-        if (seq !== saveSeqRef.current) return;
-
+      void saveKanbanSnapshot(data, {
+        baseSnapshot: baseForSave,
+        forceOverwrite,
+      }).then((result) => {
         if (!result.ok) {
-          setStorageStatus('error');
-          setStorageErrorMessage(result.errorMessage);
+          if (seq === saveSeqRef.current) {
+            setStorageStatus('error');
+            setStorageErrorMessage(result.errorMessage);
+          }
           return;
         }
 
-        lastSyncedBaseRef.current = data;
-        setStorageStatus('saved');
-        setStorageErrorMessage(null);
+        lastSyncedBaseRef.current = result.persistedSnapshot;
 
-        if (tabBroadcastTimerRef.current !== null) {
-          window.clearTimeout(tabBroadcastTimerRef.current);
+        if (seq === saveSeqRef.current) {
+          setStorageStatus('saved');
+          setStorageErrorMessage(null);
+          if (result.mergedWithDisk && dataRef.current === data) {
+            lastRemoteSnapshotRef.current = result.persistedSnapshot;
+            rawDispatch({
+              type: 'REPLACE_ALL_DATA',
+              data: result.persistedSnapshot,
+            });
+          }
         }
-        tabBroadcastTimerRef.current = window.setTimeout(() => {
-          tabBroadcastTimerRef.current = null;
-          tabSyncRef.current?.notifyDataSaved();
-        }, 120);
+
+        tabSyncRef.current?.notifyDataSaved();
       });
 
       if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
@@ -494,6 +506,17 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const resolvedActiveCardId = resolvedActiveCard?.id ?? null;
+
+  // Clear stale activeCardId whenever the open card was deleted or archived (locally or by a sibling tab)
+  // so restoring an archived card later never pops open a ghost modal unexpectedly
+  useEffect(() => {
+    if (!isHydrated || isTutorialOpen) return;
+    if (activeCardId !== null && resolvedActiveCard === null) {
+      openedCardViaPushRef.current = false;
+      nextHistoryModeRef.current = 'replace';
+      setActiveCardId(null);
+    }
+  }, [isHydrated, isTutorialOpen, activeCardId, resolvedActiveCard]);
 
   // Keep browser URL hash synchronized with current view, activeBoardId, and open card modal
   useEffect(() => {
@@ -618,7 +641,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         (c) => c.id === cardId,
       );
       returnCardIdFromTagsRef.current = null;
-      const pushEntry = !isTutorialOpenRef.current && activeCardId === null;
+      const pushEntry =
+        !isTutorialOpenRef.current && resolvedActiveCardId === null;
       nextHistoryModeRef.current = pushEntry ? 'push' : 'replace';
       if (pushEntry) {
         openedCardViaPushRef.current = true;
@@ -629,7 +653,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       setActiveView('board');
       setActiveCardId(cardId);
     },
-    [activeCardId],
+    [resolvedActiveCardId],
   );
 
   const closeCardModal = useCallback(() => {
@@ -707,6 +731,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       const cur = dataRef.current;
       const targetBoardId = cur.boards[0]?.id ?? createId('bd');
 
+      forceNextSaveOverwriteRef.current = true;
       rawDispatch({
         type: 'APPLY_INITIAL_SETUP',
         payload: {
@@ -844,6 +869,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     openedCardViaPushRef.current = false;
     returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
+    forceNextSaveOverwriteRef.current = true;
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
     tabSyncRef.current?.notifySiteReset();
     setSidebarCollapsed(isNarrowScreenViewport());
@@ -886,6 +912,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     openedCardViaPushRef.current = false;
     returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
+    forceNextSaveOverwriteRef.current = true;
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
     tabSyncRef.current?.notifySiteReset();
     setSidebarCollapsed(isNarrowScreenViewport());
@@ -988,6 +1015,14 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     [boardFilter],
   );
 
+  const replaceAllDataAuthoritatively = useCallback((nextData: KanbanData) => {
+    openedCardViaPushRef.current = false;
+    returnCardIdFromTagsRef.current = null;
+    nextHistoryModeRef.current = 'replace';
+    forceNextSaveOverwriteRef.current = true;
+    rawDispatch({ type: 'REPLACE_ALL_DATA', data: nextData });
+  }, []);
+
   const exportBackupJson = useCallback(() => {
     if (typeof document === 'undefined' || typeof URL === 'undefined') return;
     const envelope = createBackupEnvelope(dataRef.current);
@@ -1049,6 +1084,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       createInlineCardAtTop,
       duplicateCard,
       toggleCardTag,
+      replaceAllDataAuthoritatively,
       exportBackupJson,
       connectLocalSyncFile,
       resumeLocalSyncPermission,
@@ -1092,6 +1128,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       createInlineCardAtTop,
       duplicateCard,
       toggleCardTag,
+      replaceAllDataAuthoritatively,
       exportBackupJson,
       connectLocalSyncFile,
       resumeLocalSyncPermission,

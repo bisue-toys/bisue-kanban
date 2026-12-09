@@ -1,4 +1,7 @@
-import { normalizeTargetSchedule } from '../domain/filterRules';
+import {
+  isValidTargetSchedule,
+  normalizeTargetSchedule,
+} from '../domain/filterRules';
 import { createId } from '../domain/id';
 import type { InitialSetupPayload } from '../domain/initialSetup';
 import { stripBase64ImagesFromMarkdown } from '../domain/markdownPolicy';
@@ -514,9 +517,11 @@ export function kanbanReducer(
               : card.tagIds;
           const nextSchedule =
             action.patch.targetSchedule !== undefined
-              ? action.patch.targetSchedule
-                ? normalizeTargetSchedule(action.patch.targetSchedule)
-                : null
+              ? action.patch.targetSchedule === null
+                ? null
+                : isValidTargetSchedule(action.patch.targetSchedule)
+                  ? normalizeTargetSchedule(action.patch.targetSchedule)
+                  : card.targetSchedule
               : card.targetSchedule;
 
           return {

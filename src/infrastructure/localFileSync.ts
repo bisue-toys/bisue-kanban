@@ -151,55 +151,74 @@ export function createLocalFileAutoWriter(
   callbacks: AutoWriterCallbacks = {},
 ): LocalFileAutoWriter {
   let timerId: ReturnType<typeof setTimeout> | null = null;
-  let inFlight = false;
-  let queuedJob: { handle: SyncFileHandle; data: KanbanData } | null = null;
+  let activeDrainPromise: Promise<string | null> | null = null;
+  let queuedJob: {
+    readonly handle: SyncFileHandle;
+    readonly data: KanbanData;
+    readonly generation: number;
+  } | null = null;
   let generation = 0;
 
-  async function drainQueue(expectedGen: number): Promise<string | null> {
-    if (inFlight) return null;
-    inFlight = true;
-    let lastSavedIso: string | null = null;
-
-    try {
-      while (queuedJob && expectedGen === generation) {
-        const currentJob = queuedJob;
-        queuedJob = null;
-        callbacks.onWriteStart?.();
-
-        try {
-          const savedIso = await writeBackupJsonToHandle(
-            currentJob.handle,
-            currentJob.data,
-          );
-          if (expectedGen === generation) {
-            lastSavedIso = savedIso;
-            callbacks.onWriteSuccess?.(savedIso);
-          }
-        } catch (err) {
-          if (expectedGen === generation) {
-            callbacks.onWriteError?.(err);
-          }
-          break;
-        }
-      }
-    } finally {
-      inFlight = false;
+  function ensureDrainLoop(): Promise<string | null> {
+    if (activeDrainPromise) {
+      return activeDrainPromise;
     }
 
-    return lastSavedIso;
+    activeDrainPromise = (async (): Promise<string | null> => {
+      let lastSavedIso: string | null = null;
+      try {
+        while (queuedJob !== null) {
+          const currentJob = queuedJob;
+          queuedJob = null;
+
+          if (currentJob.generation !== generation) {
+            continue;
+          }
+
+          callbacks.onWriteStart?.();
+          try {
+            const savedIso = await writeBackupJsonToHandle(
+              currentJob.handle,
+              currentJob.data,
+            );
+            if (currentJob.generation === generation) {
+              lastSavedIso = savedIso;
+              callbacks.onWriteSuccess?.(savedIso);
+            }
+          } catch (err) {
+            if (currentJob.generation === generation) {
+              callbacks.onWriteError?.(err);
+              const nextPending = queuedJob as {
+                readonly handle: SyncFileHandle;
+                readonly data: KanbanData;
+                readonly generation: number;
+              } | null;
+              if (nextPending?.generation === currentJob.generation) {
+                break;
+              }
+            }
+          }
+        }
+        return lastSavedIso;
+      } finally {
+        activeDrainPromise = null;
+      }
+    })();
+
+    return activeDrainPromise;
   }
 
   return {
     scheduleWrite(handle: SyncFileHandle, data: KanbanData) {
       const currentGen = generation;
-      queuedJob = { handle, data };
+      queuedJob = { handle, data, generation: currentGen };
       if (timerId !== null) {
         clearTimeout(timerId);
       }
       timerId = setTimeout(() => {
         timerId = null;
         if (currentGen === generation) {
-          void drainQueue(currentGen);
+          void ensureDrainLoop();
         }
       }, debounceMs);
     },
@@ -213,8 +232,8 @@ export function createLocalFileAutoWriter(
         clearTimeout(timerId);
         timerId = null;
       }
-      queuedJob = { handle, data };
-      return await drainQueue(currentGen);
+      queuedJob = { handle, data, generation: currentGen };
+      return await ensureDrainLoop();
     },
 
     cancelPending() {

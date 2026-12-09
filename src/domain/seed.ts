@@ -62,8 +62,12 @@ export function createInitialKanbanData(
 export function createTutorialPreviewKanbanData(
   baseData: KanbanData,
   nowIso: string = new Date().toISOString(),
+  preferredBoardId?: string | null,
 ): KanbanData {
-  const targetBoard = baseData.boards[0];
+  const targetBoard =
+    (preferredBoardId
+      ? baseData.boards.find((b) => b.id === preferredBoardId)
+      : undefined) ?? baseData.boards[0];
   if (!targetBoard) {
     return baseData;
   }

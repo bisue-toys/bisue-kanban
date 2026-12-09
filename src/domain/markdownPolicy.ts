@@ -31,10 +31,15 @@ function transformOutsideCodeSegments(
 function stripBase64InNonCodeSegment(segment: string): string {
   return (
     segment
-      // Inline markdown images pointing to data: URIs (including CommonMark `<data:...>` destinations)
+      // Inline markdown images pointing to data: URIs (supporting nested/escaped brackets in alt text and `<data:...>` destinations)
       .replace(
-        /!\[([^\]]*)\]\(\s*<?data:[^)>]+>?(?:\s+["'][^"']*["'])?\s*\)/gi,
+        /!\[((?:\\.|[^[\]]|\[[^\]]*\])*)\]\(\s*<?data:[^)>]+>?(?:\s+["'][^"']*["'])?\s*\)/gi,
         '[$1 (로컬 이미지 직접 삽입 제한 - 외부 URL을 사용해 주세요)]',
+      )
+      // Non-image markdown links pointing to data: URIs
+      .replace(
+        /(?<!!)\[((?:\\.|[^[\]]|\[[^\]]*\])*)\]\(\s*<?data:[^)>]+>?(?:\s+["'][^"']*["'])?\s*\)/gi,
+        '$1',
       )
       // Reference-style markdown link definitions pointing to data: URIs
       .replace(/^\s*\[[^\]]+\]:\s*<?data:[^\s>]+>?.*$/gim, '')
