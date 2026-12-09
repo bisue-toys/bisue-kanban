@@ -28,10 +28,12 @@ export function InlineTextInput({
   const hostParentRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
     previousFocusedRef.current =
-      typeof document !== 'undefined' &&
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement
+        ? active
         : null;
     hostParentRef.current =
       inputRef.current?.parentElement?.parentElement ?? null;
@@ -61,6 +63,8 @@ export function InlineTextInput({
       if (
         prevEl &&
         prevEl !== inputRef.current &&
+        prevEl !== document.body &&
+        prevEl !== document.documentElement &&
         prevEl.isConnected &&
         !prevEl.closest('[inert]')
       ) {

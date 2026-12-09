@@ -97,6 +97,19 @@ function ensureDomPurifyHooks(): void {
       return;
     }
 
+    if (data.attrName === 'colspan' || data.attrName === 'rowspan') {
+      if (node.nodeName === 'TH' || node.nodeName === 'TD') {
+        const span = Number.parseInt(data.attrValue.trim(), 10);
+        if (Number.isInteger(span) && span >= 1 && span <= 50) {
+          data.attrValue = String(span);
+          data.forceKeepAttr = true;
+          return;
+        }
+      }
+      data.keepAttr = false;
+      return;
+    }
+
     if (data.attrName === 'style') {
       if (node.nodeName === 'TH' || node.nodeName === 'TD') {
         const match = /^\s*text-align\s*:\s*(left|center|right)\s*;?\s*$/i.exec(

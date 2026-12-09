@@ -5,6 +5,7 @@ const STORAGE_FALLBACK_KEY = 'bisue-kanban:v1:tab-sync-signal';
 
 export type TabSyncEventType =
   | 'DATA_SAVED'
+  | 'DATA_REPLACED'
   | 'FILE_SYNC_LINKED'
   | 'FILE_SYNC_UNLINKED'
   | 'SITE_RESET';
@@ -18,6 +19,7 @@ interface SyncMessage {
 
 export interface TabSyncController {
   readonly notifyDataSaved: () => void;
+  readonly notifyDataReplaced: () => void;
   readonly notifyFileSyncLinked: () => void;
   readonly notifyFileSyncUnlinked: () => void;
   readonly notifySiteReset: () => void;
@@ -54,6 +56,7 @@ export function createTabSyncController(
       return;
     }
     const eventType: TabSyncEventType =
+      payload.type === 'DATA_REPLACED' ||
       payload.type === 'FILE_SYNC_LINKED' ||
       payload.type === 'FILE_SYNC_UNLINKED' ||
       payload.type === 'SITE_RESET'
@@ -116,6 +119,7 @@ export function createTabSyncController(
 
   return {
     notifyDataSaved: () => broadcast('DATA_SAVED'),
+    notifyDataReplaced: () => broadcast('DATA_REPLACED'),
     notifyFileSyncLinked: () => broadcast('FILE_SYNC_LINKED'),
     notifyFileSyncUnlinked: () => broadcast('FILE_SYNC_UNLINKED'),
     notifySiteReset: () => broadcast('SITE_RESET'),

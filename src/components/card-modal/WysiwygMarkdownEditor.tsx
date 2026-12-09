@@ -88,6 +88,8 @@ export function WysiwygMarkdownEditor({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const linkTriggerRef = useRef<HTMLButtonElement | null>(null);
   const imageTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const linkPopoverRef = useRef<HTMLDivElement | null>(null);
+  const imagePopoverRef = useRef<HTMLDivElement | null>(null);
   const onChangeMarkdownRef = useRef(onChangeMarkdown);
   onChangeMarkdownRef.current = onChangeMarkdown;
   const debounceTimerRef = useRef<number | null>(null);
@@ -197,20 +199,30 @@ export function WysiwygMarkdownEditor({
     }
   }, [cardId, markdown, editor, flushPendingMarkdown]);
 
-  // Close link/image popovers when clicking outside the toolbar
+  // Close link/image popovers when clicking anywhere outside the active popover and its trigger button
   useEffect(() => {
     if (!activePopover) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent | MouseEvent) => {
+      const target = e.target as Node;
+      const activeBox =
+        activePopover === 'link'
+          ? linkPopoverRef.current
+          : imagePopoverRef.current;
+      const activeTrigger =
+        activePopover === 'link'
+          ? linkTriggerRef.current
+          : imageTriggerRef.current;
       if (
-        toolbarRef.current &&
-        !toolbarRef.current.contains(e.target as Node)
+        activeBox &&
+        !activeBox.contains(target) &&
+        (!activeTrigger || !activeTrigger.contains(target))
       ) {
         setActivePopover(null);
         setPopoverError(null);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
   }, [activePopover]);
 
   if (!editor) {
@@ -285,12 +297,24 @@ export function WysiwygMarkdownEditor({
       }
     }
 
-    editor
-      .chain()
-      .focus()
-      .extendMarkRange('link')
-      .setLink({ href: candidateHref })
-      .run();
+    if (editor.state.selection.empty && !editor.isActive('link')) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'text',
+          text: candidateHref,
+          marks: [{ type: 'link', attrs: { href: candidateHref } }],
+        })
+        .run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .extendMarkRange('link')
+        .setLink({ href: candidateHref })
+        .run();
+    }
     setActivePopover(null);
     setLinkUrlInput('');
     setPopoverError(null);
@@ -659,6 +683,7 @@ export function WysiwygMarkdownEditor({
 
         {activePopover === 'link' ? (
           <div
+            ref={linkPopoverRef}
             onBlur={(e) => {
               if (
                 e.relatedTarget !== null &&
@@ -724,6 +749,7 @@ export function WysiwygMarkdownEditor({
 
         {activePopover === 'image' ? (
           <div
+            ref={imagePopoverRef}
             onBlur={(e) => {
               if (
                 e.relatedTarget !== null &&

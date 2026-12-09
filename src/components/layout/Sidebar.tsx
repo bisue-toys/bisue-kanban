@@ -472,7 +472,7 @@ export function Sidebar() {
                               className={`ml-1 flex shrink-0 items-center gap-0.5 transition-opacity ${
                                 isBoardSelected
                                   ? 'opacity-90'
-                                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-80'
                               }`}
                             >
                               <button

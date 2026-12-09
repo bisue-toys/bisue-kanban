@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { matchesSearchQuery } from '../domain/filterRules';
+import type { Card } from '../domain/types';
 import {
   htmlToSafeMarkdown,
   markdownToSafeHtml,
@@ -128,5 +130,33 @@ describe('htmlSanitizer (DOM round-trip & XSS defense)', () => {
     expect(roundTripped).toContain('로 변경 후 배포합니다.');
     expect(roundTripped).not.toContain('data:image');
     expect(roundTripped).not.toContain('data:application');
+  });
+
+  it('matches WYSIWYG Turndown-escaped underscores/brackets/asterisks in Board search and clamps excessive colspan/rowspan', () => {
+    const wysiwygMd = htmlToSafeMarkdown(
+      '<p>환경변수 user_profile_id 및 [중요] A* 알고리즘 점검</p>',
+    );
+    const card: Card = {
+      id: 'cd_search',
+      boardId: 'bd_1',
+      lineId: 'ln_1',
+      title: '일반 제목',
+      contentMarkdown: wysiwygMd,
+      tagIds: [],
+      checklistGroups: [],
+      targetSchedule: null,
+      order: 0,
+      createdAt: '2026-12-09T00:00:00Z',
+    };
+
+    expect(matchesSearchQuery(card, 'user_profile_id')).toBe(true);
+    expect(matchesSearchQuery(card, '[중요]')).toBe(true);
+    expect(matchesSearchQuery(card, 'A*')).toBe(true);
+
+    const maliciousTable = markdownToSafeHtml(
+      '<table><tbody><tr><td colspan="50000" rowspan="50000">폭탄</td><td colspan="2">정상</td></tr></tbody></table>',
+    );
+    expect(maliciousTable).not.toContain('50000');
+    expect(maliciousTable).toContain('colspan="2"');
   });
 });

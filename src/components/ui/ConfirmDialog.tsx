@@ -47,7 +47,7 @@ export function ConfirmDialog({
             <h1 id={titleId} className="text-base font-bold text-slate-900">
               {title}
             </h1>
-            <p className="line-clamp-5 text-sm leading-relaxed break-words text-slate-600">
+            <p className="text-sm leading-relaxed break-words text-slate-600">
               {description}
             </p>
           </div>

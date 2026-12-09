@@ -8,6 +8,9 @@ import {
   saveKanbanSnapshot,
 } from '../../infrastructure/indexedDbRepository';
 import { createInitialKanbanData } from '../../domain/seed';
+import { resetInitialSetupCompletion } from '../../domain/initialSetup';
+import { resetTutorialCompletion } from '../../domain/tutorialSteps';
+import { createTabSyncController } from '../../infrastructure/tabSync';
 
 interface AppErrorBoundaryProps {
   readonly children: ReactNode;
@@ -60,13 +63,20 @@ export class AppErrorBoundary extends Component<
   };
 
   private handleResetAndReload = async (): Promise<void> => {
+    const sync = createTabSyncController(() => undefined);
     try {
+      sync.notifyFileSyncUnlinked();
       await clearStoredFileHandle();
+      resetTutorialCompletion();
+      resetInitialSetupCompletion();
+      localStorage.removeItem('bisue-kanban:v1:ui-prefs');
       const fresh = createInitialKanbanData();
       await saveKanbanSnapshot(fresh, { forceOverwrite: true });
-      localStorage.removeItem('bisue-kanban:v1:ui-prefs');
+      sync.notifySiteReset();
     } catch {
       // Ignore storage restriction
+    } finally {
+      sync.dispose();
     }
     window.location.reload();
   };

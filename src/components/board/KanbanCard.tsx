@@ -145,6 +145,11 @@ export const KanbanCard = memo(function KanbanCard({
   };
 
   const handleCardContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (isDragging) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (isOverlay || isRenamingInline || !actions) return;
     e.preventDefault();
     e.stopPropagation();

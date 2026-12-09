@@ -261,7 +261,7 @@ dialog.tutorial-dialog::backdrop {
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   }
 
-  [focusgroup~="menu"] > [popover].kb-submenu-popover {
+  .kb-menu-popover > [popover].kb-submenu-popover {
     position-area: inline-end span-block-end;
     position-try-fallbacks: flip-inline, flip-block, --kb-menu-below;
   }
@@ -308,7 +308,7 @@ dialog.tutorial-dialog::backdrop {
 }
 
 /* Safe diagonal hover triangle for submenus (modern-web-guidance: menu) */
-[focusgroup~="menu"] > [popover].kb-submenu-popover {
+.kb-menu-popover > [popover].kb-submenu-popover {
   overflow: visible;
 
   &[data-bridge]::before {
@@ -331,7 +331,7 @@ dialog.tutorial-dialog::backdrop {
 }
 
 @supports not (width: calc(sign(1px) * 1px)) {
-  [focusgroup~="menu"] > [popover].kb-submenu-popover[data-bridge]::before {
+  .kb-menu-popover > [popover].kb-submenu-popover[data-bridge]::before {
     --bridge-edge: clamp(100vw, 50% + var(--pointer-x, 0px) * 1000000, 100% - 100vw);
     --bridge-apex: calc(
       100vw + var(--pointer-x, 0px) +

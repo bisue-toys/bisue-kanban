@@ -10,6 +10,84 @@ function entityChanged<T>(a: T | undefined, b: T | undefined): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
 }
 
+function stripOrderField<T>(item: T): unknown {
+  if (item && typeof item === 'object' && 'order' in item) {
+    const clone = { ...(item as Record<string, unknown>) };
+    delete clone.order;
+    return clone;
+  }
+  return item;
+}
+
+function substantiveEntityChanged<T>(
+  a: T | undefined,
+  b: T | undefined,
+): boolean {
+  if (a === b) return false;
+  if (!a || !b) return true;
+  return JSON.stringify(stripOrderField(a)) !== JSON.stringify(stripOrderField(b));
+}
+
+function getOptionalOrder(item: unknown): number | undefined {
+  if (
+    item &&
+    typeof item === 'object' &&
+    'order' in item &&
+    typeof (item as { order?: unknown }).order === 'number'
+  ) {
+    return (item as { order: number }).order;
+  }
+  return undefined;
+}
+
+function withUpdatedOrder<T>(item: T, nextOrder: number): T {
+  if (item && typeof item === 'object' && 'order' in item) {
+    return { ...(item as Record<string, unknown>), order: nextOrder } as T;
+  }
+  return item;
+}
+
+function mergeCardFieldsThreeWay(
+  baseCard: Card,
+  localCard: Card,
+  remoteCard: Card,
+): Card {
+  const pickField = <K extends keyof Card>(key: K): Card[K] =>
+    entityChanged(baseCard[key], localCard[key])
+      ? localCard[key]
+      : remoteCard[key];
+
+  const localLineMoved = baseCard.lineId !== localCard.lineId;
+  const localOrderChanged = baseCard.order !== localCard.order;
+  const remoteOrderChanged = baseCard.order !== remoteCard.order;
+
+  const mergedOrder =
+    localLineMoved || (localOrderChanged && !remoteOrderChanged)
+      ? localCard.order
+      : localOrderChanged
+        ? localCard.order
+        : remoteCard.order;
+
+  return {
+    id: localCard.id,
+    boardId: pickField('boardId'),
+    lineId: pickField('lineId'),
+    title: pickField('title'),
+    contentMarkdown: pickField('contentMarkdown'),
+    tagIds: pickField('tagIds'),
+    checklistGroups: pickField('checklistGroups'),
+    targetSchedule: pickField('targetSchedule'),
+    order: mergedOrder,
+    createdAt: remoteCard.createdAt,
+    ...(pickField('archivedAt') !== undefined
+      ? { archivedAt: pickField('archivedAt') }
+      : {}),
+    ...(pickField('archivedFromLineTitle') !== undefined
+      ? { archivedFromLineTitle: pickField('archivedFromLineTitle') }
+      : {}),
+  };
+}
+
 function normalizeSequentialOrder<T extends { readonly order: number }>(
   items: readonly T[],
 ): T[] {
@@ -23,6 +101,7 @@ function mergeCollectionById<T extends { readonly id: string }>(
   baseItems: readonly T[],
   localItems: readonly T[],
   remoteItems: readonly T[],
+  mergeThreeWay?: (baseItem: T, localItem: T, remoteItem: T) => T,
 ): { readonly items: T[]; readonly localDiffApplied: boolean } {
   const baseMap = new Map(baseItems.map((item) => [item.id, item]));
   const localMap = new Map(localItems.map((item) => [item.id, item]));
@@ -30,7 +109,7 @@ function mergeCollectionById<T extends { readonly id: string }>(
 
   let localDiffApplied = false;
 
-  // Propagate local deletions of entities that existed in base
+  // 1. Propagate local deletions of entities that existed in base
   for (const baseId of baseMap.keys()) {
     if (!localMap.has(baseId) && mergedMap.has(baseId)) {
       mergedMap.delete(baseId);
@@ -38,21 +117,57 @@ function mergeCollectionById<T extends { readonly id: string }>(
     }
   }
 
-  // Propagate local additions and local field modifications
+  // 2. Propagate local additions and field-level / order-level modifications
   for (const [id, localItem] of localMap.entries()) {
     const baseItem = baseMap.get(id);
+    const remoteExisting = mergedMap.get(id);
+
     if (!baseItem) {
-      const remoteExisting = mergedMap.get(id);
+      // Newly created locally
       if (!remoteExisting || entityChanged(remoteExisting, localItem)) {
         mergedMap.set(id, localItem);
         localDiffApplied = true;
       }
-    } else if (entityChanged(baseItem, localItem)) {
-      const remoteExisting = mergedMap.get(id);
-      if (entityChanged(remoteExisting, localItem)) {
-        mergedMap.set(id, localItem);
+      continue;
+    }
+
+    if (!remoteExisting) {
+      // Deleted by a sibling tab — never resurrect a remotely deleted entity
+      // (especially when `.order` merely shifted due to a top-insertion in the same column)
+      continue;
+    }
+
+    const localSubstChanged = substantiveEntityChanged(baseItem, localItem);
+    const baseOrder = getOptionalOrder(baseItem);
+    const localOrder = getOptionalOrder(localItem);
+    const remoteOrder = getOptionalOrder(remoteExisting);
+    const localOrdChanged = baseOrder !== localOrder;
+    const remoteOrdChanged = baseOrder !== remoteOrder;
+
+    if (!localSubstChanged && !localOrdChanged) {
+      continue;
+    }
+
+    if (!localSubstChanged && localOrdChanged) {
+      // Pure `.order` shift locally (e.g., `ADD_CARD_AT_TOP` shifted all cards below it):
+      // preserve 100% of `remoteExisting`'s substantive content edits while adopting the shifted local order
+      if (localOrder !== undefined && !remoteOrdChanged && remoteOrder !== localOrder) {
+        mergedMap.set(id, withUpdatedOrder(remoteExisting, localOrder));
         localDiffApplied = true;
       }
+      continue;
+    }
+
+    // Substantive local edit occurred
+    const nextMerged = mergeThreeWay
+      ? mergeThreeWay(baseItem, localItem, remoteExisting)
+      : !localOrdChanged && remoteOrdChanged && remoteOrder !== undefined
+        ? withUpdatedOrder(localItem, remoteOrder)
+        : localItem;
+
+    if (entityChanged(remoteExisting, nextMerged)) {
+      mergedMap.set(id, nextMerged);
+      localDiffApplied = true;
     }
   }
 
@@ -70,7 +185,11 @@ function findOverlappingCanonicalTag(
   return acceptedTags.find(
     (existing) =>
       existing.name.trim().toLowerCase() === lower &&
-      hasDuplicateTagNameInOverlappingScope([existing], candidate.name, candidate.scope),
+      hasDuplicateTagNameInOverlappingScope(
+        [existing],
+        candidate.name,
+        candidate.scope,
+      ),
   );
 }
 
@@ -160,7 +279,12 @@ export function reconcileRemoteWithLocalChanges(
   }
   const tagById = new Map(dedupedTags.map((t) => [t.id, t]));
 
-  const cdMerged = mergeCollectionById(base.cards, local.cards, remote.cards);
+  const cdMerged = mergeCollectionById(
+    base.cards,
+    local.cards,
+    remote.cards,
+    mergeCardFieldsThreeWay,
+  );
   const validCards = cdMerged.items
     .filter((c) => {
       if (!validBoardById.has(c.boardId)) return false;

@@ -112,6 +112,11 @@ function positionFixedFallback(
     hasNativeSourceAnchor
   ) {
     popoverEl.style.removeProperty('position-area');
+    popoverEl.style.removeProperty('position');
+    popoverEl.style.removeProperty('margin');
+    popoverEl.style.removeProperty('inset');
+    popoverEl.style.removeProperty('left');
+    popoverEl.style.removeProperty('top');
     return;
   }
 

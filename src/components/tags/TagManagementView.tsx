@@ -233,6 +233,12 @@ export function TagManagementView() {
       color: validColor,
       scope: targetScope,
     });
+    if (targetScope.type === 'workspace') {
+      setInspectWsId(targetScope.workspaceId);
+    } else if (targetScope.type === 'board') {
+      setInspectWsId(targetScope.workspaceId);
+      setInspectBoardId(targetScope.boardId);
+    }
     setNewTagName('');
   };
 
@@ -807,6 +813,7 @@ export function TagManagementView() {
                   const bdId = e.target.value;
                   const target = orderedBoards.find((b) => b.id === bdId);
                   if (target) {
+                    setInspectWsId(target.workspaceId);
                     setInspectBoardId(target.id);
                   }
                 }}

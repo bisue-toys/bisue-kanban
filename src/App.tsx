@@ -26,6 +26,7 @@ function KanbanWorkspaceShell() {
     dispatch,
     selectBoard,
     toggleSidebarCollapsed,
+    collapseSidebar,
     exportBackupJson,
   } = useKanban();
 
@@ -47,11 +48,15 @@ function KanbanWorkspaceShell() {
     const mql = window.matchMedia('(max-width: 767px)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
       setIsNarrowViewport(event.matches);
+      // Auto-collapse when crossing into mobile viewport so narrowing a desktop window never slams a modal drawer over `<main inert>`
+      if (event.matches) {
+        collapseSidebar();
+      }
     };
     setIsNarrowViewport(mql.matches);
     mql.addEventListener('change', handleMediaChange);
     return () => mql.removeEventListener('change', handleMediaChange);
-  }, []);
+  }, [collapseSidebar]);
 
   const orderedWorkspaces = useMemo(
     () => sortByOrder(data.workspaces),

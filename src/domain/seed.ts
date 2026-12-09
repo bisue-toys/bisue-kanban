@@ -1,3 +1,4 @@
+import { getTodayLocalIso } from './filterRules';
 import { createId } from './id';
 import { isCardArchived, type KanbanData, type Line } from './types';
 
@@ -61,9 +62,11 @@ export function createInitialKanbanData(
  */
 export function createTutorialPreviewKanbanData(
   baseData: KanbanData,
-  nowIso: string = new Date().toISOString(),
+  explicitNowIso?: string,
   preferredBoardId?: string | null,
 ): KanbanData {
+  const nowIso = explicitNowIso ?? new Date().toISOString();
+  const today = explicitNowIso ? explicitNowIso.slice(0, 10) : getTodayLocalIso();
   let workingWorkspaces = baseData.workspaces;
   let workingBoards = baseData.boards;
   let workingLines = baseData.lines;
@@ -129,7 +132,6 @@ export function createTutorialPreviewKanbanData(
 
   const previewUrgentTagId = 'tg_tutorial_preview_urgent';
   const previewPlanTagId = 'tg_tutorial_preview_plan';
-  const today = nowIso.slice(0, 10);
 
   const previewTags =
     baseData.tags.length > 0

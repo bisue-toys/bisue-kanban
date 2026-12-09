@@ -281,4 +281,70 @@ describe('snapshotMerge & multi-tab / IndexedDB persistence resilience', () => {
     expect(cardIds.has('cd_tab_a_edit_1')).toBe(true);
     expect(cardIds.has('cd_tab_a_edit_2')).toBe(true);
   });
+
+  it('preserves sibling-tab card edits and deletions in the SAME column when local ADD_CARD_AT_TOP shifts all sibling card orders', () => {
+    const base = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const boardId = base.boards[0]!.id;
+    const todoLine = base.lines.find((l) => l.boardId === boardId && l.order === 0)!;
+    const card1 = base.cards.find((c) => c.lineId === todoLine.id)!;
+
+    // 1. Tab A edits Card 1's markdown & title; Tab B adds a new card at the top of the SAME `todoLine` (shifting Card 1's order 0 -> 1)
+    const remoteEditedCard1 = kanbanReducer(base, {
+      type: 'UPDATE_CARD',
+      cardId: card1.id,
+      patch: {
+        title: '탭 A에서 수정한 제목',
+        contentMarkdown: '탭 A 상세 마크다운 본문',
+      },
+    });
+    const localAddedAtTopSameLine = kanbanReducer(base, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_new_top_same_line',
+      boardId,
+      lineId: todoLine.id,
+      title: '같은 라인 최상단 신규 카드',
+    });
+
+    const { merged: mergedEdit } = reconcileRemoteWithLocalChanges(
+      base,
+      localAddedAtTopSameLine,
+      remoteEditedCard1,
+    );
+    const mergedCard1 = mergedEdit.cards.find((c) => c.id === card1.id);
+    const mergedTop = mergedEdit.cards.find((c) => c.id === 'cd_new_top_same_line');
+    expect(mergedCard1?.title).toBe('탭 A에서 수정한 제목');
+    expect(mergedCard1?.contentMarkdown).toBe('탭 A 상세 마크다운 본문');
+    expect(mergedTop?.order).toBe(0);
+    expect(mergedCard1?.order).toBe(1);
+
+    // 2. Tab A deletes Card 1; Tab B adds a new card at the top of the SAME `todoLine` -> Card 1 MUST NOT resurrect
+    const remoteDeletedCard1 = kanbanReducer(base, {
+      type: 'DELETE_CARD',
+      cardId: card1.id,
+    });
+    const { merged: mergedDelete } = reconcileRemoteWithLocalChanges(
+      base,
+      localAddedAtTopSameLine,
+      remoteDeletedCard1,
+    );
+    expect(mergedDelete.cards.some((c) => c.id === card1.id)).toBe(false);
+    expect(
+      mergedDelete.cards.some((c) => c.id === 'cd_new_top_same_line'),
+    ).toBe(true);
+
+    // 3. Field-level 3-way Card merge: Tab A edits Card 1 markdown while Tab B clears Card 1 tagIds
+    const localClearedTags = kanbanReducer(base, {
+      type: 'UPDATE_CARD',
+      cardId: card1.id,
+      patch: { tagIds: [] },
+    });
+    const { merged: mergedFields } = reconcileRemoteWithLocalChanges(
+      base,
+      localClearedTags,
+      remoteEditedCard1,
+    );
+    const cardAfterFieldMerge = mergedFields.cards.find((c) => c.id === card1.id);
+    expect(cardAfterFieldMerge?.contentMarkdown).toBe('탭 A 상세 마크다운 본문');
+    expect(cardAfterFieldMerge?.tagIds).toEqual([]);
+  });
 });

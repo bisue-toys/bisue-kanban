@@ -206,4 +206,18 @@ describe('backupSchema security & referential integrity', () => {
     expect(out2).toBe(adversarial);
     expect(elapsedMs).toBeLessThan(100);
   });
+
+  it('prevents CommonMark mismatched-backtick spans from bypassing XSS or Base64 sanitization while preserving matched multi-backtick spans', () => {
+    const payload = [
+      '`` <script>alert("bypass")</script> ![x](data:image/png;base64,AAAA) `',
+      '`` const tpl = `<script>keepInsideCode</script>`; ``',
+    ].join('\n\n');
+
+    const cleaned = sanitizeImportedMarkdown(payload);
+    expect(cleaned).not.toContain('alert("bypass")');
+    expect(cleaned).not.toContain('data:image');
+    expect(cleaned).toContain(
+      '`` const tpl = `<script>keepInsideCode</script>`; ``',
+    );
+  });
 });

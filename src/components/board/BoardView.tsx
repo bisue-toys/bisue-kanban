@@ -583,7 +583,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           <div className="flex flex-1 snap-x snap-mandatory items-start gap-3 overflow-x-auto overflow-y-hidden px-3 py-3.5 md:snap-none md:gap-4 md:px-6 md:py-5">
             <div
               data-tour="board-lines"
-              className="flex max-h-full items-start gap-3 md:gap-4"
+              className="flex h-full items-start gap-3 md:gap-4"
             >
               <SortableContext
                 items={lineSortableIds}

@@ -14,6 +14,9 @@ import {
   __resetIndexedDbRepositoryForTests,
   __setIndexedDbWriteFailureForTests,
   loadKanbanSnapshot,
+  loadStoredFileHandle,
+  saveKanbanSnapshot,
+  saveStoredFileHandle,
 } from './infrastructure/indexedDbRepository';
 
 // Enable React 19 act() environment flag and shim native <dialog> modal methods missing in jsdom
@@ -771,5 +774,97 @@ describe('App & KanbanCard UI integration tests', () => {
         true,
       ),
     ).toBe(true);
+  });
+
+  it('unlinks stored local backup file handle without overwriting disk backup when IndexedDB snapshot is corrupted, and inserts link on empty WYSIWYG selection', async () => {
+    let fileOverwriteCount = 0;
+    const origShowSave = (window as unknown as Record<string, unknown>)
+      .showSaveFilePicker;
+    (window as unknown as Record<string, unknown>).showSaveFilePicker =
+      async () => null;
+
+    try {
+      await saveStoredFileHandle({
+        name: 'my-precious-backup.json',
+        queryPermission: async () => 'granted' as const,
+        requestPermission: async () => 'granted' as const,
+        createWritable: async () => {
+          fileOverwriteCount += 1;
+          return {
+            write: async () => undefined,
+            close: async () => undefined,
+          };
+        },
+      });
+      await saveKanbanSnapshot(
+        { schemaVersion: 999 } as unknown as Parameters<
+          typeof saveKanbanSnapshot
+        >[0],
+        { forceOverwrite: true },
+      );
+
+      await act(async () => {
+        root.render(<App />);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 420));
+      });
+
+      // Recovery alert shown, zero writes made to user's backup file, and stored handle unlinked
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        '복구되었습니다',
+      );
+      expect(fileOverwriteCount).toBe(0);
+      expect(await loadStoredFileHandle()).toBeNull();
+    } finally {
+      if (origShowSave === undefined) {
+        delete (window as unknown as Record<string, unknown>)
+          .showSaveFilePicker;
+      } else {
+        (window as unknown as Record<string, unknown>).showSaveFilePicker =
+          origShowSave;
+      }
+    }
+
+    // Empty-selection link insertion in WysiwygMarkdownEditor
+    const emitted: string[] = [];
+    await act(async () => {
+      root.render(
+        <WysiwygMarkdownEditor
+          cardId="cd_empty_link"
+          markdown=""
+          onChangeMarkdown={(md) => emitted.push(md)}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const linkBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="링크 삽입"]',
+    );
+    await act(async () => {
+      linkBtn?.click();
+    });
+    const linkInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="링크 URL"]',
+    );
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      setter?.call(linkInput, 'https://example.com/spec');
+      linkInput?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const applyBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '적용',
+    );
+    await act(async () => {
+      applyBtn?.click();
+      await new Promise((r) => setTimeout(r, 180));
+    });
+    expect(emitted.some((m) => m.includes('https://example.com/spec'))).toBe(
+      true,
+    );
   });
 });

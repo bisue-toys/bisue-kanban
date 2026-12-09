@@ -1,6 +1,3 @@
-const CODE_SEGMENT_REGEX =
-  /(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\2`*~*[ \t]*(?=\n|(?![\s\S]))|(?![\s\S]))|`+[^`\n]+`+)/gm;
-
 const FORBIDDEN_CONTAINER_TAGS = new Set([
   'script',
   'iframe',
@@ -33,28 +30,196 @@ const URL_BEARING_ATTRS = new Set([
   'background',
 ]);
 
+function tryMatchFencedCodeBlockAtLineStart(
+  markdown: string,
+  lineStartIdx: number,
+): number {
+  const len = markdown.length;
+  let p = lineStartIdx;
+  let indent = 0;
+  while (p < len && markdown[p] === ' ' && indent < 3) {
+    p += 1;
+    indent += 1;
+  }
+  if (p >= len) return -1;
+
+  const fenceChar = markdown[p]!;
+  if (fenceChar !== '`' && fenceChar !== '~') return -1;
+
+  let fenceLen = 0;
+  while (p < len && markdown[p] === fenceChar) {
+    p += 1;
+    fenceLen += 1;
+  }
+  if (fenceLen < 3) return -1;
+
+  const lineEnd = markdown.indexOf('\n', p);
+  const infoSlice =
+    lineEnd >= 0 ? markdown.slice(p, lineEnd) : markdown.slice(p);
+  // CommonMark §4.5: backtick fence info strings cannot contain backticks
+  if (fenceChar === '`' && infoSlice.includes('`')) {
+    return -1;
+  }
+  if (lineEnd < 0) {
+    return len;
+  }
+
+  let cursor = lineEnd + 1;
+  while (cursor < len) {
+    const nextNl = markdown.indexOf('\n', cursor);
+    const curLineEnd = nextNl >= 0 ? nextNl : len;
+    let cp = cursor;
+    let cIndent = 0;
+    while (cp < curLineEnd && markdown[cp] === ' ' && cIndent < 3) {
+      cp += 1;
+      cIndent += 1;
+    }
+    let closeRun = 0;
+    while (cp < curLineEnd && markdown[cp] === fenceChar) {
+      cp += 1;
+      closeRun += 1;
+    }
+    if (closeRun >= fenceLen) {
+      let onlySpace = true;
+      while (cp < curLineEnd) {
+        const ch = markdown[cp]!;
+        if (ch !== ' ' && ch !== '\t' && ch !== '\r') {
+          onlySpace = false;
+          break;
+        }
+        cp += 1;
+      }
+      if (onlySpace) {
+        return nextNl >= 0 ? nextNl + 1 : len;
+      }
+    }
+    if (nextNl < 0) break;
+    cursor = nextNl + 1;
+  }
+
+  return len;
+}
+
+function findParagraphBoundaryEnd(markdown: string, fromIdx: number): number {
+  const len = markdown.length;
+  let cursor = fromIdx;
+  while (cursor < len) {
+    const nl = markdown.indexOf('\n', cursor);
+    if (nl < 0) return len;
+    const nextLineStart = nl + 1;
+    if (nextLineStart >= len) return len;
+
+    // Stop at blank line (paragraph break) or opening fenced code block
+    let p = nextLineStart;
+    while (
+      p < len &&
+      (markdown[p] === ' ' || markdown[p] === '\t' || markdown[p] === '\r')
+    ) {
+      p += 1;
+    }
+    if (p >= len || markdown[p] === '\n') {
+      return nl;
+    }
+    if (tryMatchFencedCodeBlockAtLineStart(markdown, nextLineStart) >= 0) {
+      return nl;
+    }
+    cursor = nextLineStart;
+  }
+  return len;
+}
+
+/**
+ * CommonMark §4.5 (fenced code blocks) + §6.1 (exact N-backtick inline code spans)
+ * linear-time scanner. Prevents mismatched backticks (e.g. `` `` <script>... ` ``)
+ * from masquerading as code spans and bypassing Base64 / XSS sanitization.
+ */
 function transformOutsideCodeSegments(
   markdown: string,
   transformPlainSegment: (segment: string) => string,
 ): string {
   if (!markdown) return '';
 
+  const len = markdown.length;
   let result = '';
-  let lastIndex = 0;
-  CODE_SEGMENT_REGEX.lastIndex = 0;
+  let plainStart = 0;
+  let i = 0;
+  let cachedParagraphEnd = -1;
+  const unmatchedRunsInParagraph = new Set<number>();
 
-  let match: RegExpExecArray | null;
-  while ((match = CODE_SEGMENT_REGEX.exec(markdown)) !== null) {
-    if (match.index > lastIndex) {
-      result += transformPlainSegment(markdown.slice(lastIndex, match.index));
+  while (i < len) {
+    if (i === 0 || markdown[i - 1] === '\n') {
+      const fenceEnd = tryMatchFencedCodeBlockAtLineStart(markdown, i);
+      if (fenceEnd > i) {
+        if (i > plainStart) {
+          result += transformPlainSegment(markdown.slice(plainStart, i));
+        }
+        result += markdown.slice(i, fenceEnd);
+        i = fenceEnd;
+        plainStart = i;
+        cachedParagraphEnd = -1;
+        unmatchedRunsInParagraph.clear();
+        continue;
+      }
     }
-    // Preserve fenced code blocks and inline code spans verbatim
-    result += match[0];
-    lastIndex = match.index + match[0].length;
+
+    if (markdown[i] === '`') {
+      let runLen = 0;
+      while (i + runLen < len && markdown[i + runLen] === '`') {
+        runLen += 1;
+      }
+
+      if (i >= cachedParagraphEnd) {
+        cachedParagraphEnd = findParagraphBoundaryEnd(markdown, i);
+        unmatchedRunsInParagraph.clear();
+      }
+
+      if (unmatchedRunsInParagraph.has(runLen)) {
+        i += runLen;
+        continue;
+      }
+
+      let searchIdx = i + runLen;
+      let matchedCloseStart = -1;
+      while (searchIdx < cachedParagraphEnd) {
+        const nextTick = markdown.indexOf('`', searchIdx);
+        if (nextTick < 0 || nextTick >= cachedParagraphEnd) break;
+        let closeLen = 0;
+        while (
+          nextTick + closeLen < cachedParagraphEnd &&
+          markdown[nextTick + closeLen] === '`'
+        ) {
+          closeLen += 1;
+        }
+        if (closeLen === runLen) {
+          matchedCloseStart = nextTick;
+          break;
+        }
+        searchIdx = nextTick + closeLen;
+      }
+
+      if (matchedCloseStart >= 0) {
+        if (i > plainStart) {
+          result += transformPlainSegment(markdown.slice(plainStart, i));
+        }
+        const spanEnd = matchedCloseStart + runLen;
+        result += markdown.slice(i, spanEnd);
+        i = spanEnd;
+        plainStart = i;
+        continue;
+      }
+
+      // No exact N-backtick closing run exists in this paragraph: per CommonMark §6.1,
+      // these backticks are literal characters, NOT a code span.
+      unmatchedRunsInParagraph.add(runLen);
+      i += runLen;
+      continue;
+    }
+
+    i += 1;
   }
 
-  if (lastIndex < markdown.length) {
-    result += transformPlainSegment(markdown.slice(lastIndex));
+  if (plainStart < len) {
+    result += transformPlainSegment(markdown.slice(plainStart));
   }
 
   return result;

@@ -133,7 +133,9 @@ export function stripMarkdownToPlainText(markdown: string): string {
     .replace(/__([^_\n]+)__/g, '$1')
     .replace(/~~([^~\n]+)~~/g, '$1')
     .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2')
-    .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2');
+    .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2')
+    // Unescape Turndown backslash-escaped punctuation (`\_`, `\[`, `\]`, `\*`, `\\`) outside code tokens
+    .replace(/\\([\\`*_{}[\]()#+\-.!|~>])/g, '$1');
 
   const plain = stripped
     .replace(/@@KBCODETOKEN(\d+)@@/g, (_full, rawIdx: string) => {
