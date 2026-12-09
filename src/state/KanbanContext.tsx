@@ -238,12 +238,14 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const isTutorialOpenRef = useRef<boolean>(isTutorialOpen);
   isTutorialOpenRef.current = isTutorialOpen;
 
+  const isMountedRef = useRef(true);
   const tabSyncRef = useRef<ReturnType<typeof createTabSyncController> | null>(
     null,
   );
 
   // Hydrate initial state from IndexedDB, reconcile initial URL route, and set up multi-tab sync
   useEffect(() => {
+    isMountedRef.current = true;
     let cancelled = false;
 
     async function hydrate() {
@@ -392,7 +394,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      isMountedRef.current = false;
       syncController.dispose();
+      tabSyncRef.current = null;
       autoFileWriterRef.current?.cancelPending();
     };
   }, [initialPrefs.activeBoardId]);
@@ -450,6 +454,8 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         baseSnapshot: baseForSave,
         forceOverwrite,
       }).then((result) => {
+        if (!isMountedRef.current) return;
+
         if (!result.ok) {
           if (seq === saveSeqRef.current) {
             setStorageStatus('error');

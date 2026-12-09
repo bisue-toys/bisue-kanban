@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -40,9 +41,10 @@ export interface KanbanLineProps {
   readonly onArchiveLineCards: (lineId: string) => void;
   readonly onDeleteLine: (lineId: string) => void;
   readonly isFirstLine?: boolean;
+  readonly firstTourCardId?: string | null;
 }
 
-export function KanbanLine({
+export const KanbanLine = memo(function KanbanLine({
   line,
   visibleCards,
   totalCardCount,
@@ -57,6 +59,7 @@ export function KanbanLine({
   onArchiveLineCards,
   onDeleteLine,
   isFirstLine = false,
+  firstTourCardId = null,
 }: KanbanLineProps) {
   const [isCreatingCard, setIsCreatingCard] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -328,7 +331,7 @@ export function KanbanLine({
             items={cardSortableIds}
             strategy={verticalListSortingStrategy}
           >
-            {visibleCards.map((card, idx) => (
+            {visibleCards.map((card) => (
               <KanbanCard
                 key={card.id}
                 card={card}
@@ -338,7 +341,7 @@ export function KanbanLine({
                 onClick={onOpenCard}
                 actions={cardActions}
                 dataTour={
-                  isFirstLine && idx === 0 ? 'board-first-card' : undefined
+                  card.id === firstTourCardId ? 'board-first-card' : undefined
                 }
               />
             ))}
@@ -394,4 +397,4 @@ export function KanbanLine({
       />
     </>
   );
-}
+});

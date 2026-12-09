@@ -590,7 +590,7 @@ export function Sidebar() {
                         void disconnectLocalSyncFile();
                       }}
                       title="로컬 파일 자동 연결 해제"
-                      className="inline-flex shrink-0 items-center gap-0.75 rounded border border-emerald-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600"
+                      className="inline-flex min-h-6 shrink-0 items-center gap-0.75 rounded border border-emerald-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600"
                     >
                       <Unlink className="h-2.75 w-2.75" />
                       <span>해제</span>
@@ -618,7 +618,7 @@ export function Sidebar() {
                       onClick={() => {
                         void disconnectLocalSyncFile();
                       }}
-                      className="shrink-0 text-[10px] font-semibold text-amber-700 hover:underline"
+                      className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-[10.5px] font-semibold text-amber-700 hover:underline"
                     >
                       해제
                     </button>

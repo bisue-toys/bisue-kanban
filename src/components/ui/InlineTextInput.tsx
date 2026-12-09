@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 export interface InlineTextInputProps {
   readonly initialValue?: string;
   readonly placeholder?: string;
+  readonly ariaLabel?: string;
   readonly onSave: (value: string) => void;
   readonly onCancel: () => void;
   readonly saveOnBlurWhenFilled?: boolean;
@@ -13,6 +14,7 @@ export interface InlineTextInputProps {
 export function InlineTextInput({
   initialValue = '',
   placeholder = '',
+  ariaLabel,
   onSave,
   onCancel,
   saveOnBlurWhenFilled = true,
@@ -22,13 +24,65 @@ export function InlineTextInput({
   const [text, setText] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const finishedRef = useRef(false);
+  const previousFocusedRef = useRef<HTMLElement | null>(null);
+  const hostParentRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    previousFocusedRef.current =
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    hostParentRef.current =
+      inputRef.current?.parentElement?.parentElement ?? null;
+
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
 
-  const commit = (raw: string) => {
+  const scheduleKeyboardFocusRecovery = () => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+    const prevEl = previousFocusedRef.current;
+    const hostEl = hostParentRef.current;
+
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        active.isConnected
+      ) {
+        return;
+      }
+
+      if (
+        prevEl &&
+        prevEl !== inputRef.current &&
+        prevEl.isConnected &&
+        !prevEl.closest('[inert]')
+      ) {
+        prevEl.focus();
+        return;
+      }
+
+      if (hostEl && hostEl.isConnected && !hostEl.closest('[inert]')) {
+        const replacementFocusable = hostEl.querySelector<HTMLElement>(
+          'button:not(:disabled), [tabindex="0"]',
+        );
+        if (replacementFocusable) {
+          replacementFocusable.focus();
+          return;
+        }
+      }
+
+      document.querySelector<HTMLElement>('[data-view-heading="true"]')?.focus();
+    });
+  };
+
+  const commit = (raw: string, viaKeyboard: boolean) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
 
@@ -39,9 +93,13 @@ export function InlineTextInput({
       } else {
         onCancel();
       }
-      return;
+    } else {
+      onSave(trimmed);
     }
-    onSave(trimmed);
+
+    if (viaKeyboard) {
+      scheduleKeyboardFocusRecovery();
+    }
   };
 
   return (
@@ -49,27 +107,29 @@ export function InlineTextInput({
       ref={inputRef}
       type="text"
       value={text}
+      aria-label={ariaLabel ?? (placeholder || '텍스트 입력')}
       placeholder={placeholder}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {
           e.preventDefault();
-          commit(text);
+          commit(text, true);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
           finishedRef.current = true;
           onCancel();
+          scheduleKeyboardFocusRecovery();
         }
       }}
       onBlur={() => {
         if (finishedRef.current) return;
         const trimmed = text.trim();
         if (trimmed && saveOnBlurWhenFilled) {
-          commit(trimmed);
+          commit(trimmed, false);
         } else if (!trimmed && restoreInitialWhenEmpty && initialValue.trim()) {
-          commit(initialValue);
+          commit(initialValue, false);
         } else {
           finishedRef.current = true;
           onCancel();

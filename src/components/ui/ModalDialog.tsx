@@ -69,33 +69,42 @@ export function ModalDialog({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
   const closingInFlightRef = useRef(false);
+  const suppressNextCloseCallbackRef = useRef(false);
 
-  const animateCloseDialog = useCallback(async (dialog: HTMLDialogElement) => {
-    if (!dialog.open || closingInFlightRef.current) return;
-    closingInFlightRef.current = true;
+  const animateCloseDialog = useCallback(
+    async (dialog: HTMLDialogElement, suppressCloseCallback: boolean) => {
+      if (!dialog.open || closingInFlightRef.current) return;
+      closingInFlightRef.current = true;
+      if (suppressCloseCallback) {
+        suppressNextCloseCallbackRef.current = true;
+      }
 
-    try {
-      if (!supportsTopLayerExit()) {
-        dialog.setAttribute('data-closing', '');
-        const animations =
-          typeof dialog.getAnimations === 'function'
-            ? dialog.getAnimations({ subtree: true })
-            : [];
-        if (animations.length > 0) {
-          await Promise.race([
-            Promise.allSettled(animations.map((anim) => anim.finished)),
-            new Promise((resolve) => setTimeout(resolve, 260)),
-          ]);
+      try {
+        if (!supportsTopLayerExit()) {
+          dialog.setAttribute('data-closing', '');
+          const animations =
+            typeof dialog.getAnimations === 'function'
+              ? dialog.getAnimations({ subtree: true })
+              : [];
+          if (animations.length > 0) {
+            await Promise.race([
+              Promise.allSettled(animations.map((anim) => anim.finished)),
+              new Promise((resolve) => setTimeout(resolve, 260)),
+            ]);
+          }
+          dialog.removeAttribute('data-closing');
         }
-        dialog.removeAttribute('data-closing');
+        if (dialog.open) {
+          dialog.close();
+        } else {
+          suppressNextCloseCallbackRef.current = false;
+        }
+      } finally {
+        closingInFlightRef.current = false;
       }
-      if (dialog.open) {
-        dialog.close();
-      }
-    } finally {
-      closingInFlightRef.current = false;
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -104,9 +113,11 @@ export function ModalDialog({
     if (open && !dialog.open) {
       dialog.removeAttribute('data-closing');
       closingInFlightRef.current = false;
+      suppressNextCloseCallbackRef.current = false;
       dialog.showModal();
     } else if (!open && dialog.open) {
-      void animateCloseDialog(dialog);
+      // Parent already transitioned `open` to false (e.g., ConfirmDialog onConfirm); do not fire `onClose` again on native close
+      void animateCloseDialog(dialog, true);
     }
   }, [open, animateCloseDialog]);
 
@@ -115,6 +126,7 @@ export function ModalDialog({
     const dialog = dialogRef.current;
     return () => {
       if (dialog?.open) {
+        suppressNextCloseCallbackRef.current = true;
         dialog.close();
       }
     };
@@ -152,7 +164,7 @@ export function ModalDialog({
       event.target === dialog &&
       isPointerOutsideDialog(event, dialog)
     ) {
-      void animateCloseDialog(dialog);
+      void animateCloseDialog(dialog, false);
     }
     pressedOutsideRef.current = false;
   };
@@ -165,7 +177,7 @@ export function ModalDialog({
     const dialog = dialogRef.current;
     if (!dialog || supportsTopLayerExit()) return;
     event.preventDefault();
-    void animateCloseDialog(dialog);
+    void animateCloseDialog(dialog, false);
   };
 
   const closedByMode = !closeOnEscape
@@ -188,11 +200,15 @@ export function ModalDialog({
           dialogRef.current.removeAttribute('data-closing');
         }
         closingInFlightRef.current = false;
+        if (suppressNextCloseCallbackRef.current) {
+          suppressNextCloseCallbackRef.current = false;
+          return;
+        }
         onClose();
       }}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClassName} rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl open:flex open:flex-col`}
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-hidden ${maxWidthClassName} rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl open:flex open:flex-col`}
     >
       {children}
     </dialog>

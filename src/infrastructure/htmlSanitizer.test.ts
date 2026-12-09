@@ -104,4 +104,29 @@ describe('htmlSanitizer (DOM round-trip & XSS defense)', () => {
     expect(roundTrippedMd).not.toContain('javascript:');
     expect(roundTrippedMd).not.toContain('data:image');
   });
+
+  it('preserves text following `<GenericType>` angle brackets, h5/h6 headings, and strips bracketed-alt data: URIs', () => {
+    const proseWithGenerics = [
+      '##### 5단계 하위 제목',
+      '###### 6단계 하위 제목',
+      '',
+      '응답 타입을 Promise<User>로 변경 후 배포합니다.',
+      '![캡처 [1]](data:image/png;base64,AAAA)',
+      '[첨부 파일](data:application/octet-stream;base64,BBBB)',
+    ].join('\n');
+
+    const safeHtml = markdownToSafeHtml(proseWithGenerics);
+    expect(safeHtml).toContain('<h5>5단계 하위 제목</h5>');
+    expect(safeHtml).toContain('<h6>6단계 하위 제목</h6>');
+    expect(safeHtml).toContain('로 변경 후 배포합니다.');
+    expect(safeHtml).not.toContain('data:image');
+    expect(safeHtml).not.toContain('data:application');
+
+    const roundTripped = htmlToSafeMarkdown(safeHtml);
+    expect(roundTripped).toContain('##### 5단계 하위 제목');
+    expect(roundTripped).toContain('###### 6단계 하위 제목');
+    expect(roundTripped).toContain('로 변경 후 배포합니다.');
+    expect(roundTripped).not.toContain('data:image');
+    expect(roundTripped).not.toContain('data:application');
+  });
 });

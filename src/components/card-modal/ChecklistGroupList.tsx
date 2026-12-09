@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ChecklistGroup } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { InlineTextInput } from '../ui/InlineTextInput';
@@ -42,8 +43,9 @@ export function ChecklistGroupList({
           </span>
           <button
             type="button"
+            data-checklist-add-group="true"
             onClick={() => setIsAddingGroup(true)}
-            className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.25 py-1 text-[11px] font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+            className="inline-flex min-h-6 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.25 py-1 text-[11px] font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
           >
             <Plus className="h-3 w-3" />
             <span>그룹 추가</span>
@@ -118,7 +120,7 @@ export function ChecklistGroupList({
                             : 'bg-indigo-50 text-indigo-700'
                         }`}
                       >
-                        {completed} / {total}
+                        {completed} / {total} ({percent}%)
                       </span>
                     </div>
 
@@ -143,6 +145,9 @@ export function ChecklistGroupList({
                               cardId,
                               groupId: group.id,
                             });
+                            focusFallbackAfterRemoval([
+                              '[data-checklist-add-group="true"]',
+                            ]);
                           }
                         }}
                         title="그룹 삭제"
@@ -157,7 +162,14 @@ export function ChecklistGroupList({
               </div>
 
               {/* Progress Bar */}
-              <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+              <div
+                role="progressbar"
+                aria-label={`${group.title} 달성률`}
+                aria-valuenow={percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100"
+              >
                 <div
                   style={{ width: `${percent}%` }}
                   className={`h-full transition-all duration-300 ease-out ${
@@ -251,14 +263,18 @@ export function ChecklistGroupList({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             dispatch({
                               type: 'DELETE_CHECKLIST_ITEM',
                               cardId,
                               groupId: group.id,
                               itemId: item.id,
-                            })
-                          }
+                            });
+                            focusFallbackAfterRemoval([
+                              `[data-checklist-add-item="${group.id}"]`,
+                              '[data-checklist-add-group="true"]',
+                            ]);
+                          }}
                           title="항목 삭제"
                           aria-label={`${item.text} 항목 삭제`}
                           className="inline-flex min-h-6 min-w-6 items-center justify-center rounded hover:bg-red-50 hover:text-red-600"
@@ -291,8 +307,9 @@ export function ChecklistGroupList({
               ) : (
                 <button
                   type="button"
+                  data-checklist-add-item={group.id}
                   onClick={() => setAddingItemGroupId(group.id)}
-                  className="mt-1.5 inline-flex items-center gap-1 self-start text-[11.5px] font-semibold text-indigo-600 hover:text-indigo-800"
+                  className="mt-1.5 inline-flex min-h-6 items-center gap-1 self-start text-[11.5px] font-semibold text-indigo-600 hover:text-indigo-800"
                 >
                   <Plus className="h-3 w-3" />
                   <span>항목 추가</span>
@@ -322,6 +339,7 @@ export function ChecklistGroupList({
             });
           }
           setDeletingGroup(null);
+          focusFallbackAfterRemoval(['[data-checklist-add-group="true"]']);
         }}
       />
     </>

@@ -70,4 +70,59 @@ describe('localFileSync', () => {
     await new Promise((r) => setTimeout(r, 60));
     expect(writtenPayloads.length).toBe(1);
   });
+
+  it('drains a newly linked flushImmediate job cleanly even when cancelPending was called during an in-flight write', async () => {
+    const writesByFile: Array<{ file: string; payload: string }> = [];
+    let successCount = 0;
+
+    const makeSlowHandle = (name: string, delayMs: number): SyncFileHandle => ({
+      name,
+      async createWritable() {
+        let buf = '';
+        return {
+          async write(chunk: string) {
+            await new Promise((r) => setTimeout(r, delayMs));
+            buf = chunk;
+          },
+          async close() {
+            writesByFile.push({ file: name, payload: buf });
+          },
+        };
+      },
+    });
+
+    const oldHandle = makeSlowHandle('old.json', 45);
+    const newHandle = makeSlowHandle('new.json', 10);
+
+    const writer = createLocalFileAutoWriter(10, {
+      onWriteSuccess: () => {
+        successCount += 1;
+      },
+    });
+
+    const dataOld = createInitialKanbanData('2026-12-08T00:00:00Z');
+    const dataNew = {
+      ...dataOld,
+      workspaces: [{ ...dataOld.workspaces[0]!, name: '신규 연결 파일 데이터' }],
+    };
+
+    // Start slow write on oldHandle without awaiting completion yet
+    const firstPromise = writer.flushImmediate(oldHandle, dataOld);
+    await new Promise((r) => setTimeout(r, 10));
+
+    // User switches to newHandle while oldHandle write is still in flight
+    writer.cancelPending();
+    const secondSavedAt = await writer.flushImmediate(newHandle, dataNew);
+    await firstPromise;
+
+    expect(secondSavedAt).not.toBeNull();
+    expect(successCount).toBe(1);
+    expect(writesByFile.some((w) => w.file === 'new.json')).toBe(true);
+    const latestNewWrite = writesByFile.find((w) => w.file === 'new.json')!;
+    const parsed = validateAndParseBackupJson(latestNewWrite.payload);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.workspaces[0]?.name).toBe('신규 연결 파일 데이터');
+    }
+  });
 });

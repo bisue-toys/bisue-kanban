@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -92,7 +93,27 @@ export function CardDetailModal() {
   const tagDropdownRef = useRef<HTMLDivElement | null>(null);
   const tagTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isTitleFocusedRef = useRef(false);
+  const titleDebounceTimerRef = useRef<number | null>(null);
+  const pendingTitleCommitRef = useRef<(() => void) | null>(null);
   const lastCardIdRef = useRef<string | undefined>(undefined);
+
+  const flushPendingTitleUpdate = useCallback(() => {
+    if (titleDebounceTimerRef.current !== null) {
+      window.clearTimeout(titleDebounceTimerRef.current);
+      titleDebounceTimerRef.current = null;
+    }
+    if (pendingTitleCommitRef.current) {
+      const commitFn = pendingTitleCommitRef.current;
+      pendingTitleCommitRef.current = null;
+      commitFn();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingTitleUpdate();
+    };
+  }, [flushPendingTitleUpdate]);
   const lastSnapshotRef = useRef<{
     readonly card: Card;
     readonly board: Board;
@@ -115,15 +136,20 @@ export function CardDetailModal() {
   useEffect(() => {
     const switchedCard = lastCardIdRef.current !== cardId;
     if (switchedCard) {
+      flushPendingTitleUpdate();
       lastCardIdRef.current = cardId;
       isTitleFocusedRef.current = false;
       setTagDropdownOpen(false);
       setConfirmDeleteOpen(false);
     }
-    if (cardTitle !== undefined && (switchedCard || !isTitleFocusedRef.current)) {
+    if (
+      cardTitle !== undefined &&
+      (switchedCard ||
+        (!isTitleFocusedRef.current && pendingTitleCommitRef.current === null))
+    ) {
       setTitleDraft(cardTitle);
     }
-  }, [cardId, cardTitle]);
+  }, [cardId, cardTitle, flushPendingTitleUpdate]);
 
   useEffect(() => {
     if (!tagDropdownOpen) return;
@@ -221,10 +247,41 @@ export function CardDetailModal() {
     });
   };
 
+  const scheduleDebouncedTitleCommit = (targetCardId: string, rawVal: string) => {
+    const trimmed = rawVal.trim();
+    if (!trimmed) {
+      if (titleDebounceTimerRef.current !== null) {
+        window.clearTimeout(titleDebounceTimerRef.current);
+        titleDebounceTimerRef.current = null;
+      }
+      pendingTitleCommitRef.current = null;
+      return;
+    }
+
+    const commitNow = () => {
+      dispatch({
+        type: 'UPDATE_CARD',
+        cardId: targetCardId,
+        patch: { title: trimmed },
+      });
+    };
+
+    pendingTitleCommitRef.current = commitNow;
+    if (titleDebounceTimerRef.current !== null) {
+      window.clearTimeout(titleDebounceTimerRef.current);
+    }
+    titleDebounceTimerRef.current = window.setTimeout(() => {
+      titleDebounceTimerRef.current = null;
+      pendingTitleCommitRef.current = null;
+      commitNow();
+    }, 160);
+  };
+
   return (
     <ModalDialog
       open={isOpen}
       onClose={() => {
+        flushPendingTitleUpdate();
         if (isOpen) {
           closeCardModal();
         }
@@ -268,20 +325,35 @@ export function CardDetailModal() {
               onChange={(e) => {
                 const val = e.target.value;
                 setTitleDraft(val);
-                if (val.trim()) {
-                  dispatch({
-                    type: 'UPDATE_CARD',
-                    cardId: displayCard.id,
-                    patch: { title: val.trim() },
-                  });
+                if (
+                  !(
+                    e.nativeEvent as InputEvent & { isComposing?: boolean }
+                  ).isComposing
+                ) {
+                  scheduleDebouncedTitleCommit(displayCard.id, val);
                 }
+              }}
+              onCompositionEnd={(e) => {
+                scheduleDebouncedTitleCommit(
+                  displayCard.id,
+                  e.currentTarget.value,
+                );
               }}
               onBlur={() => {
                 isTitleFocusedRef.current = false;
+                flushPendingTitleUpdate();
                 if (!titleDraft.trim()) {
                   setTitleDraft(displayCard.title);
                 } else {
-                  setTitleDraft(titleDraft.trim());
+                  const trimmed = titleDraft.trim();
+                  setTitleDraft(trimmed);
+                  if (trimmed !== displayCard.title) {
+                    dispatch({
+                      type: 'UPDATE_CARD',
+                      cardId: displayCard.id,
+                      patch: { title: trimmed },
+                    });
+                  }
                 }
               }}
               className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-1.75 text-base font-bold tracking-tight text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none"
@@ -326,7 +398,7 @@ export function CardDetailModal() {
         </div>
 
         {/* 2-Column Body: Spacious WYSIWYG Editor Left + Properties & Checklists Right */}
-        <div className="grid max-h-[calc(90vh-4.5rem)] min-h-[580px] grid-cols-1 overflow-y-auto lg:grid-cols-[1.45fr_1fr] lg:overflow-hidden">
+        <div className="grid max-h-[calc(90dvh-4.25rem)] grid-cols-1 overflow-y-auto lg:min-h-[min(560px,calc(90dvh-4.25rem))] lg:grid-cols-[1.45fr_1fr] lg:overflow-hidden">
           {/* Left Main Column: Large WYSIWYG Markdown Editor */}
           <div
             data-tour="card-modal-editor"
@@ -427,7 +499,7 @@ export function CardDetailModal() {
                   </button>
 
                   {tagDropdownOpen ? (
-                    <div className="kb-popover-left absolute top-7 left-0 z-30 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                    <div className="kb-popover-left absolute top-7 right-0 z-30 w-56 max-w-[calc(100vw-3rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-xl sm:right-auto sm:left-0">
                       {unattachedTags.length === 0 ? (
                         <p className="px-2 py-2.5 text-center text-[11.5px] text-slate-500">
                           선택 가능한 태그가 더 없습니다.
@@ -525,6 +597,7 @@ export function CardDetailModal() {
                 <div className="flex items-center gap-1.5">
                   <input
                     type="date"
+                    max="9999-12-31"
                     aria-label="목표 시작일"
                     value={displayCard.targetSchedule.startDate}
                     onChange={(e) => {
@@ -548,6 +621,7 @@ export function CardDetailModal() {
                   </span>
                   <input
                     type="date"
+                    max="9999-12-31"
                     aria-label="목표 종료일"
                     value={displayCard.targetSchedule.endDate}
                     onChange={(e) => {
@@ -571,6 +645,7 @@ export function CardDetailModal() {
               ) : (
                 <input
                   type="date"
+                  max="9999-12-31"
                   aria-label="목표 날짜"
                   value={
                     displayCard.targetSchedule?.mode === 'single'
@@ -579,9 +654,14 @@ export function CardDetailModal() {
                   }
                   onChange={(e) => {
                     const val = e.target.value;
-                    updateSchedule(
-                      val ? { mode: 'single', date: val } : null,
-                    );
+                    if (!val) {
+                      updateSchedule(null);
+                      return;
+                    }
+                    if (!isValidIsoDate(val)) {
+                      return;
+                    }
+                    updateSchedule({ mode: 'single', date: val });
                   }}
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                 />

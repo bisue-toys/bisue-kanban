@@ -650,7 +650,7 @@ export function InitialSetupWizard() {
                           setWorkspaceName(suggestion);
                           setWorkspaceError(null);
                         }}
-                        className={`rounded-full border px-2.25 py-0.5 text-[11px] font-medium transition-colors ${
+                        className={`inline-flex min-h-6 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                           workspaceName.trim() === suggestion
                             ? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-700'
                             : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -708,7 +708,7 @@ export function InitialSetupWizard() {
                           setBoardName(suggestion);
                           setBoardError(null);
                         }}
-                        className={`rounded-full border px-2.25 py-0.5 text-[11px] font-medium transition-colors ${
+                        className={`inline-flex min-h-6 items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                           boardName.trim() === suggestion
                             ? 'border-indigo-300 bg-indigo-50 font-semibold text-indigo-700'
                             : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -1214,7 +1214,7 @@ export function InitialSetupWizard() {
                       key={idea}
                       type="button"
                       onClick={() => handleAddStarterCard(idea)}
-                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.25 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                      className="inline-flex min-h-6 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
                     >
                       <Plus className="h-2.75 w-2.75" />
                       <span>{idea}</span>
@@ -1294,7 +1294,7 @@ export function InitialSetupWizard() {
           <button
             type="button"
             onClick={dismissInitialSetup}
-            className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+            className="inline-flex min-h-6 items-center rounded px-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
           >
             설정 없이 빈 보드로 바로 시작
           </button>

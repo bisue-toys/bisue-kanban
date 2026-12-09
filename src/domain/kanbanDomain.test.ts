@@ -31,6 +31,7 @@ import {
   getAvailableTagsForBoard,
   hasDuplicateTagNameInOverlappingScope,
 } from './tagRules';
+import { applyCardDragOverTarget, sortByOrder } from './orderRules';
 import type { BoardFilterState, Card, Tag } from './types';
 import { kanbanReducer } from '../state/kanbanReducer';
 
@@ -204,6 +205,14 @@ describe('filterRules', () => {
     expect(
       filterCardsForBoard(sampleCards, byPlainWord, '2026-12-08').map((c) => c.id),
     ).toEqual(['c1']);
+
+    // Preserves snake_case / underscore tokens (`VITE_BASE_PATH`, `user_profile_id`) in prose & code spans
+    const envPlain = stripMarkdownToPlainText(
+      '배포 시 `VITE_BASE_PATH` 환경변수와 user_profile_id 및 _기울임_ 확인',
+    );
+    expect(envPlain).toContain('VITE_BASE_PATH');
+    expect(envPlain).toContain('user_profile_id');
+    expect(envPlain).toContain('기울임');
   });
 
   it('evaluates multi-tag OR vs AND and schedule modes accurately', () => {
@@ -494,5 +503,85 @@ describe('kanbanReducer & backupSchema', () => {
       boardId: restored.boardId,
     });
     expect(state.cards.some((c) => Boolean(c.archivedAt))).toBe(false);
+  });
+
+  it('places cross-line dragged cards at exact top index 0 without +1 double-shift and ignores own-column header hover', () => {
+    const cards: Card[] = [
+      {
+        id: 'c_a',
+        boardId: 'bd1',
+        lineId: 'l1',
+        title: 'A',
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 0,
+        createdAt: '2026-12-08T00:00:00Z',
+      },
+      {
+        id: 'c_top',
+        boardId: 'bd1',
+        lineId: 'l2',
+        title: 'B',
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 0,
+        createdAt: '2026-12-08T00:00:00Z',
+      },
+      {
+        id: 'c_bottom',
+        boardId: 'bd1',
+        lineId: 'l2',
+        title: 'C',
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 1,
+        createdAt: '2026-12-08T00:00:00Z',
+      },
+    ];
+
+    // Hovering own column header (`line:l2`) for top card `c_top` must NOT teleport `c_top` below `c_bottom`
+    const afterOwnHeader = applyCardDragOverTarget(cards, 'c_top', {
+      kind: 'line',
+      entityId: 'l2',
+    });
+    expect(
+      sortByOrder(afterOwnHeader.filter((c) => c.lineId === 'l2')).map(
+        (c) => c.id,
+      ),
+    ).toEqual(['c_top', 'c_bottom']);
+
+    // Cross-line drag of `c_a` onto `c_top` places `c_a` at index 0 (`[c_a, c_top, c_bottom]`)
+    const afterCrossLine = applyCardDragOverTarget(cards, 'c_a', {
+      kind: 'card',
+      entityId: 'c_top',
+    });
+    expect(
+      sortByOrder(afterCrossLine.filter((c) => c.lineId === 'l2')).map(
+        (c) => c.id,
+      ),
+    ).toEqual(['c_a', 'c_top', 'c_bottom']);
+  });
+
+  it('ignores malformed 5-digit ISO years in UPDATE_CARD targetSchedule so state stays export-valid', () => {
+    const initial = createSampleKanbanData('2026-12-08T00:00:00Z');
+    const card = initial.cards[0]!;
+    const prevSchedule = card.targetSchedule;
+
+    const afterInvalid = kanbanReducer(initial, {
+      type: 'UPDATE_CARD',
+      cardId: card.id,
+      patch: {
+        targetSchedule: { mode: 'single', date: '02026-12-09' },
+      },
+    });
+    expect(
+      afterInvalid.cards.find((c) => c.id === card.id)?.targetSchedule,
+    ).toEqual(prevSchedule);
   });
 });

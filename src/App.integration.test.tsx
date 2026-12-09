@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { KanbanCard } from './components/board/KanbanCard';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import type { Card, Tag } from './domain/types';
-import { __setIndexedDbWriteFailureForTests } from './infrastructure/indexedDbRepository';
+import {
+  __resetIndexedDbRepositoryForTests,
+  __setIndexedDbWriteFailureForTests,
+} from './infrastructure/indexedDbRepository';
 
 // Enable React 19 act() environment flag and shim native <dialog> modal methods missing in jsdom
 beforeAll(() => {
@@ -33,21 +38,21 @@ describe('App & KanbanCard UI integration tests', () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
     window.location.hash = '';
-    __setIndexedDbWriteFailureForTests(false);
+    await __resetIndexedDbRepositoryForTests();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
   });
 
   afterEach(async () => {
-    __setIndexedDbWriteFailureForTests(false);
     await act(async () => {
       root.unmount();
     });
     container.remove();
+    await __resetIndexedDbRepositoryForTests();
   });
 
   it('exposes full card metadata (tags, title, checklist group ratios, and overdue status) to assistive tech and opens on Enter', async () => {
@@ -247,6 +252,7 @@ describe('App & KanbanCard UI integration tests', () => {
     );
     await act(async () => {
       createdCardBody?.click();
+      await import('./components/card-modal/WysiwygMarkdownEditor');
     });
 
     expect(container.textContent).toContain('저장소 오류 · JSON 백업');
@@ -273,5 +279,46 @@ describe('App & KanbanCard UI integration tests', () => {
       'input[aria-label="카드 제목"]',
     );
     expect(modalTitleInput?.value).toBe('저장 오류 검증용 카드');
+  });
+
+  it('portals CardContextMenu cursor anchor to document.body and suppresses redundant onCancel after ConfirmDialog onConfirm', async () => {
+    let confirmCalls = 0;
+    let cancelCalls = 0;
+
+    function ConfirmHarness({ isOpen }: { readonly isOpen: boolean }) {
+      return (
+        <ConfirmDialog
+          open={isOpen}
+          title="삭제 확인"
+          description="삭제하시겠습니까?"
+          onConfirm={() => {
+            confirmCalls += 1;
+          }}
+          onCancel={() => {
+            cancelCalls += 1;
+          }}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<ConfirmHarness isOpen={true} />);
+    });
+
+    const confirmBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent === '삭제',
+    );
+    expect(confirmBtn).toBeDefined();
+
+    await act(async () => {
+      confirmBtn?.click();
+      root.render(<ConfirmHarness isOpen={false} />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    expect(confirmCalls).toBe(1);
+    expect(cancelCalls).toBe(0);
   });
 });

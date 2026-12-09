@@ -13,6 +13,7 @@ import {
   stripMarkdownToPlainText,
 } from '../../domain/filterRules';
 import type { Board, Card, Line, Tag } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ModalDialog } from '../ui/ModalDialog';
 import { TagBadge } from '../ui/TagBadge';
@@ -259,7 +260,15 @@ export function ArchiveModal({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onRestoreCard(card.id)}
+                      data-archive-restore-btn="true"
+                      onClick={() => {
+                        onRestoreCard(card.id);
+                        focusFallbackAfterRemoval([
+                          '[data-archive-restore-btn="true"]',
+                          'input[aria-label="보관된 카드 검색"]',
+                          'button[type="submit"]',
+                        ]);
+                      }}
                       className="inline-flex items-center gap-1.25 rounded-lg border border-indigo-200 bg-indigo-50 px-2.75 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
                     >
                       <ArchiveRestore className="h-3.5 w-3.5" />
@@ -296,6 +305,11 @@ export function ArchiveModal({
               onDeleteCardPermanently(cardToDelete.id);
             }
             setCardToDelete(null);
+            focusFallbackAfterRemoval([
+              '[data-archive-restore-btn="true"]',
+              'input[aria-label="보관된 카드 검색"]',
+              'button[type="submit"]',
+            ]);
           }}
         />
 

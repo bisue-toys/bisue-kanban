@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  __resetIndexedDbRepositoryForTests,
   __setIndexedDbWriteFailureForTests,
+  loadKanbanSnapshot,
   saveKanbanSnapshot,
 } from '../infrastructure/indexedDbRepository';
 import {
@@ -14,8 +17,111 @@ import { createSampleKanbanData } from './seed';
 import { reconcileRemoteWithLocalChanges } from './snapshotMerge';
 
 describe('snapshotMerge & multi-tab / IndexedDB persistence resilience', () => {
-  afterEach(() => {
-    __setIndexedDbWriteFailureForTests(false);
+  beforeEach(async () => {
+    await __resetIndexedDbRepositoryForTests();
+  });
+
+  afterEach(async () => {
+    await __resetIndexedDbRepositoryForTests();
+  });
+
+  it('atomically merges concurrent two-tab IndexedDB writes even when Tab A writes with a stale base before BroadcastChannel arrives', async () => {
+    const s0 = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const boardId = s0.boards[0]!.id;
+    const lineId = s0.lines[0]!.id;
+
+    // Both Tab A and Tab B hydrate from S0
+    const initRes = await saveKanbanSnapshot(s0, { forceOverwrite: true });
+    expect(initRes.ok).toBe(true);
+
+    // Tab B creates Card B and commits S_B1 to IndexedDB
+    const sB1 = kanbanReducer(s0, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_from_tab_b',
+      boardId,
+      lineId,
+      title: '탭 B에서 생성한 카드',
+    });
+    const resB = await saveKanbanSnapshot(sB1, { baseSnapshot: s0 });
+    expect(resB.ok).toBe(true);
+
+    // Milliseconds later (before Tab B's broadcast arrives), Tab A still has baseSnapshot = S0 and creates Card A
+    const sA1 = kanbanReducer(s0, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_from_tab_a',
+      boardId,
+      lineId,
+      title: '탭 A에서 동시 생성한 카드',
+    });
+    const resA = await saveKanbanSnapshot(sA1, { baseSnapshot: s0 });
+    expect(resA.ok).toBe(true);
+    if (resA.ok) {
+      expect(resA.mergedWithDisk).toBe(true);
+    }
+
+    // Real IndexedDB record MUST preserve BOTH Tab B's card and Tab A's card
+    const diskFinal = await loadKanbanSnapshot();
+    expect(diskFinal).not.toBeNull();
+    expect(diskFinal?.cards.some((c) => c.id === 'cd_from_tab_b')).toBe(true);
+    expect(diskFinal?.cards.some((c) => c.id === 'cd_from_tab_a')).toBe(true);
+    expect(
+      validateAndParseBackupJson(
+        JSON.stringify(createBackupEnvelope(diskFinal!)),
+      ).ok,
+    ).toBe(true);
+  });
+
+  it('deduplicates concurrently created overlapping-scope tags and remaps card tagIds so exported JSON stays valid', () => {
+    const base = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const card0 = base.cards[0]!;
+    const card1 = base.cards[1]!;
+
+    // Tab A creates global tag "배포대기" (tg_dup_a) and attaches it to card0
+    let remoteTabA = kanbanReducer(base, {
+      type: 'ADD_TAG',
+      id: 'tg_dup_a',
+      name: '배포대기',
+      color: '#2563EB',
+      scope: { type: 'global' },
+    });
+    remoteTabA = kanbanReducer(remoteTabA, {
+      type: 'UPDATE_CARD',
+      cardId: card0.id,
+      patch: { tagIds: [...card0.tagIds, 'tg_dup_a'] },
+    });
+
+    // Tab B concurrently creates overlapping workspace tag "배포대기" (tg_dup_b) and attaches it to card1
+    let localTabB = kanbanReducer(base, {
+      type: 'ADD_TAG',
+      id: 'tg_dup_b',
+      name: '배포대기',
+      color: '#16A34A',
+      scope: { type: 'workspace', workspaceId: base.workspaces[0]!.id },
+    });
+    localTabB = kanbanReducer(localTabB, {
+      type: 'UPDATE_CARD',
+      cardId: card1.id,
+      patch: { tagIds: [...card1.tagIds, 'tg_dup_b'] },
+    });
+
+    const { merged } = reconcileRemoteWithLocalChanges(
+      base,
+      localTabB,
+      remoteTabA,
+    );
+    const matchingTags = merged.tags.filter((t) => t.name === '배포대기');
+    expect(matchingTags).toHaveLength(1);
+    const canonicalId = matchingTags[0]!.id;
+    expect(
+      merged.cards.find((c) => c.id === card0.id)?.tagIds,
+    ).toContain(canonicalId);
+    expect(
+      merged.cards.find((c) => c.id === card1.id)?.tagIds,
+    ).toContain(canonicalId);
+    expect(
+      validateAndParseBackupJson(JSON.stringify(createBackupEnvelope(merged)))
+        .ok,
+    ).toBe(true);
   });
 
   it('preserves concurrent non-conflicting card edits across two tabs without overwriting either tab', () => {

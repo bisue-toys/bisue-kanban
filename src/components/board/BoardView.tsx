@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  closestCenter,
   closestCorners,
   DndContext,
   DragOverlay,
@@ -7,6 +15,8 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
+  type Announcements,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -23,7 +33,7 @@ import {
   isBoardFilterActive,
 } from '../../domain/filterRules';
 import { isPristineInitialWorkspace } from '../../domain/initialSetup';
-import { moveOrReorderCard, sortByOrder } from '../../domain/orderRules';
+import { applyCardDragOverTarget, sortByOrder } from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
 import {
   isCardArchived,
@@ -84,6 +94,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const [dragPreviewCards, setDragPreviewCards] = useState<
     readonly Card[] | null
   >(null);
+  const lastProcessedOverIdRef = useRef<string | null>(null);
   const [todayIso, setTodayIso] = useState(() => getTodayLocalIso());
 
   // Refresh todayIso when tab regains visibility or crosses midnight
@@ -149,6 +160,8 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       data.cards.filter((c) => c.boardId === board.id && !isCardArchived(c)),
     [data.cards, board.id],
   );
+  const allBoardCardsRef = useRef(allBoardCards);
+  allBoardCardsRef.current = allBoardCards;
 
   // Use transient local preview state during active drag so pointer moves never trigger mid-drag IndexedDB / BroadcastChannel / file writes
   const effectiveBoardCards =
@@ -161,17 +174,26 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [data.cards, board.id],
   );
 
-  const filterActive = isBoardFilterActive(boardFilter);
+  // Suspend active boardFilter while OnboardingTutorial is open so spotlighted cards are never filtered out
+  const filterActive = !isTutorialOpen && isBoardFilterActive(boardFilter);
 
   const visibleBoardCards = useMemo(
     () =>
-      filterCardsForBoard(
-        effectiveBoardCards,
-        boardFilter,
-        todayIso,
-        tempExemptCardIds,
-      ),
-    [effectiveBoardCards, boardFilter, todayIso, tempExemptCardIds],
+      filterActive
+        ? filterCardsForBoard(
+            effectiveBoardCards,
+            boardFilter,
+            todayIso,
+            tempExemptCardIds,
+          )
+        : [...effectiveBoardCards],
+    [
+      filterActive,
+      effectiveBoardCards,
+      boardFilter,
+      todayIso,
+      tempExemptCardIds,
+    ],
   );
 
   const totalCountByLineId = useMemo(() => {
@@ -193,6 +215,79 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     return grouped;
   }, [boardLines, visibleBoardCards]);
 
+  const firstVisibleTourCardId = useMemo(() => {
+    for (const line of boardLines) {
+      const cards = visibleCardsByLineId.get(line.id);
+      if (cards && cards.length > 0) {
+        return cards[0]!.id;
+      }
+    }
+    return null;
+  }, [boardLines, visibleCardsByLineId]);
+
+  const kanbanCollisionDetection: CollisionDetection = useCallback((args) => {
+    // When dragging a column (`line:*`), filter droppable containers exclusively to `line:*`
+    // so `card:*` droppables inside non-empty columns never intercept column swaps
+    if (String(args.active.id).startsWith('line:')) {
+      return closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter((container) =>
+          String(container.id).startsWith('line:'),
+        ),
+      });
+    }
+    return closestCorners(args);
+  }, []);
+
+  const describeSortableLabel = useCallback(
+    (rawId: string | number): string => {
+      const parsed = parseSortableId(rawId);
+      if (!parsed) return '항목';
+      if (parsed.kind === 'line') {
+        const line = boardLines.find((l) => l.id === parsed.entityId);
+        return line ? `"${line.title}" 라인` : '라인';
+      }
+      const card = allBoardCardsRef.current.find(
+        (c) => c.id === parsed.entityId,
+      );
+      return card ? `"${card.title}" 카드` : '카드';
+    },
+    [boardLines],
+  );
+
+  const dndAccessibility = useMemo<{
+    readonly screenReaderInstructions: { readonly draggable: string };
+    readonly announcements: Announcements;
+  }>(
+    () => ({
+      screenReaderInstructions: {
+        draggable:
+          'Space 키를 눌러 항목 이동을 시작하고 화살표 키로 위치를 옮긴 뒤 Space 또는 Enter 키로 놓으세요. 이동을 취소하려면 Esc 키를 누르세요.',
+      },
+      announcements: {
+        onDragStart({ active }) {
+          return `${describeSortableLabel(active.id)} 이동을 시작했습니다.`;
+        },
+        onDragOver({ active, over }) {
+          if (!over) {
+            return `${describeSortableLabel(active.id)}가 놓을 수 있는 영역 밖에 있습니다.`;
+          }
+          return `${describeSortableLabel(active.id)}를 ${describeSortableLabel(over.id)} 위치로 이동 중입니다.`;
+        },
+        onDragEnd({ active, over }) {
+          if (!over) {
+            return `${describeSortableLabel(active.id)} 이동이 완료되었습니다.`;
+          }
+          return `${describeSortableLabel(active.id)}를 ${describeSortableLabel(over.id)} 위치에 놓았습니다.`;
+        },
+        onDragCancel({ active }) {
+          return `${describeSortableLabel(active.id)} 이동을 취소했습니다.`;
+        },
+      },
+    }),
+    [describeSortableLabel],
+  );
+
   const activeDragCard = useMemo(
     () =>
       activeDragCardId
@@ -210,6 +305,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   );
 
   const handleDragStart = (event: DragStartEvent) => {
+    lastProcessedOverIdRef.current = null;
     const parsed = parseSortableId(event.active.id);
     if (parsed?.kind === 'card') {
       setDragPreviewCards(allBoardCards);
@@ -223,6 +319,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   };
 
   const handleDragCancel = () => {
+    lastProcessedOverIdRef.current = null;
     setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
@@ -236,33 +333,23 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     const overParsed = parseSortableId(over.id);
     if (!activeParsed || activeParsed.kind !== 'card' || !overParsed) return;
 
-    setDragPreviewCards((prev) => {
-      const current = prev ?? allBoardCards;
-      const activeCard = current.find((c) => c.id === activeParsed.entityId);
-      if (!activeCard) return current;
+    const overKey = String(over.id);
+    if (lastProcessedOverIdRef.current === overKey) return;
+    lastProcessedOverIdRef.current = overKey;
 
-      if (overParsed.kind === 'card') {
-        const overCard = current.find((c) => c.id === overParsed.entityId);
-        if (!overCard || activeCard.lineId === overCard.lineId) return current;
-        return moveOrReorderCard(
-          current,
-          activeCard.id,
-          overCard.lineId,
-          overCard.id,
-        );
-      }
-
-      if (overParsed.kind === 'line') {
-        if (activeCard.lineId === overParsed.entityId) return current;
-        return moveOrReorderCard(current, activeCard.id, overParsed.entityId);
-      }
-
-      return current;
-    });
+    setDragPreviewCards((prev) =>
+      applyCardDragOverTarget(
+        prev ?? allBoardCards,
+        activeParsed.entityId,
+        overParsed,
+      ),
+    );
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const currentPreview = dragPreviewCards ?? allBoardCards;
+    const alreadyAppliedOverId = lastProcessedOverIdRef.current;
+    lastProcessedOverIdRef.current = null;
     setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
@@ -287,26 +374,15 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     }
 
     if (activeParsed.kind === 'card') {
-      let finalCards = currentPreview;
-      if (overParsed.kind === 'card') {
-        const overCard = currentPreview.find(
-          (c) => c.id === overParsed.entityId,
-        );
-        if (overCard) {
-          finalCards = moveOrReorderCard(
-            currentPreview,
-            activeParsed.entityId,
-            overCard.lineId,
-            overCard.id,
-          );
-        }
-      } else if (overParsed.kind === 'line') {
-        finalCards = moveOrReorderCard(
-          currentPreview,
-          activeParsed.entityId,
-          overParsed.entityId,
-        );
-      }
+      // Only apply `overParsed` if `handleDragOver` did not already position the card for this exact `over.id`
+      const finalCards =
+        String(over.id) === alreadyAppliedOverId
+          ? currentPreview
+          : applyCardDragOverTarget(
+              currentPreview,
+              activeParsed.entityId,
+              overParsed,
+            );
 
       const origById = new Map(
         allBoardCards.map((c) => [c.id, { lineId: c.lineId, order: c.order }]),
@@ -349,7 +425,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           targetLineId,
         }),
       onArchiveCard: (cardId) => {
-        const target = allBoardCards.find((c) => c.id === cardId);
+        const target = allBoardCardsRef.current.find((c) => c.id === cardId);
         dispatch({ type: 'ARCHIVE_CARD', cardId });
         focusFallbackAfterRemoval(
           target
@@ -366,7 +442,6 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [
       availableBoardTags,
       boardLines,
-      allBoardCards,
       dispatch,
       duplicateCard,
       toggleCardTag,
@@ -436,7 +511,8 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={kanbanCollisionDetection}
+          accessibility={dndAccessibility}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
@@ -456,6 +532,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                     key={line.id}
                     line={line}
                     isFirstLine={index === 0}
+                    firstTourCardId={firstVisibleTourCardId}
                     visibleCards={visibleCardsByLineId.get(line.id) ?? []}
                     totalCardCount={totalCountByLineId.get(line.id) ?? 0}
                     isFilterActive={filterActive}

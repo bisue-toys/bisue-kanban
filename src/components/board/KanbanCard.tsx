@@ -1,10 +1,10 @@
 import {
   Fragment,
+  memo,
   useEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useSortable } from '@dnd-kit/sortable';
@@ -51,7 +51,7 @@ interface FloatingBadgeTooltip {
   readonly top: number;
 }
 
-export function KanbanCard({
+export const KanbanCard = memo(function KanbanCard({
   card,
   tagMap,
   compactView,
@@ -65,7 +65,6 @@ export function KanbanCard({
   const [badgeTooltip, setBadgeTooltip] =
     useState<FloatingBadgeTooltip | null>(null);
   const contextMenuRef = useRef<CardContextMenuHandle | null>(null);
-  const lastRightPointerUpAtRef = useRef(0);
 
   const {
     attributes,
@@ -134,24 +133,10 @@ export function KanbanCard({
     setBadgeTooltip({ text: label, left: clampedLeft, top });
   };
 
-  const handleCardPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (isOverlay || isRenamingInline || !actions) return;
-    if (e.button === 2 || (e.ctrlKey && e.button === 0)) {
-      e.preventDefault();
-      e.stopPropagation();
-      lastRightPointerUpAtRef.current = performance.now();
-      contextMenuRef.current?.openAtPoint(e.clientX, e.clientY, true);
-    }
-  };
-
   const handleCardContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
     if (isOverlay || isRenamingInline || !actions) return;
     e.preventDefault();
     e.stopPropagation();
-
-    if (performance.now() - lastRightPointerUpAtRef.current < 180) {
-      return;
-    }
 
     if (e.clientX === 0 && e.clientY === 0) {
       contextMenuRef.current?.openAtTrigger(true);
@@ -171,7 +156,6 @@ export function KanbanCard({
       data-tour={dataTour}
       data-card-id={card.id}
       onContextMenu={handleCardContextMenu}
-      onPointerUp={handleCardPointerUp}
       className={`group/card relative rounded-xl border bg-white text-left transition-[transform,box-shadow,border-color] duration-180 ease-out select-none ${
         isOverlay
           ? 'scale-[1.03] rotate-1 border-indigo-300 shadow-2xl ring-4 ring-indigo-500/15'
@@ -380,4 +364,4 @@ export function KanbanCard({
         : null}
     </div>
   );
-}
+});

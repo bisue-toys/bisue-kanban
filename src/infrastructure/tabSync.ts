@@ -27,6 +27,7 @@ export function createTabSyncController(
 ): TabSyncController {
   const tabId = createId('tab');
   const seenEventIds = new Set<string>();
+  let disposed = false;
 
   const rememberEventId = (eventId: string): boolean => {
     if (seenEventIds.has(eventId)) return false;
@@ -85,6 +86,7 @@ export function createTabSyncController(
   }
 
   const broadcast = (type: TabSyncEventType) => {
+    if (disposed) return;
     const msg: SyncMessage = {
       eventId: createId('evt'),
       senderTabId: tabId,
@@ -94,7 +96,11 @@ export function createTabSyncController(
     rememberEventId(msg.eventId);
 
     if (channel) {
-      channel.postMessage(msg);
+      try {
+        channel.postMessage(msg);
+      } catch {
+        // Ignore postMessage if channel is closing
+      }
     } else if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(STORAGE_FALLBACK_KEY, JSON.stringify(msg));
@@ -109,6 +115,8 @@ export function createTabSyncController(
     notifyFileSyncUnlinked: () => broadcast('FILE_SYNC_UNLINKED'),
     notifySiteReset: () => broadcast('SITE_RESET'),
     dispose: () => {
+      if (disposed) return;
+      disposed = true;
       channel?.close();
       if (typeof window !== 'undefined') {
         window.removeEventListener('storage', handleWindowStorage);

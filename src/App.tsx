@@ -30,6 +30,8 @@ function KanbanWorkspaceShell() {
 
   const [isAddingFirstWorkspace, setIsAddingFirstWorkspace] = useState(false);
   const [isAddingFirstBoard, setIsAddingFirstBoard] = useState(false);
+  const [emptyStateWorkspaceId, setEmptyStateWorkspaceId] =
+    useState<string>('');
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
   );
@@ -55,6 +57,9 @@ function KanbanWorkspaceShell() {
     [data.workspaces],
   );
   const firstWorkspace = orderedWorkspaces[0];
+  const targetEmptyWorkspace =
+    orderedWorkspaces.find((ws) => ws.id === emptyStateWorkspaceId) ??
+    firstWorkspace;
 
   if (!isHydrated) {
     return (
@@ -130,35 +135,64 @@ function KanbanWorkspaceShell() {
                   ? '선택된 보드가 없습니다. 새 보드를 추가해 시작하세요.'
                   : '등록된 워크스페이스가 없습니다. 새 워크스페이스를 추가해 시작하세요.'}
               </h1>
-              {firstWorkspace ? (
-                isAddingFirstBoard ? (
-                  <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
-                    <InlineTextInput
-                      placeholder="새 보드 이름..."
-                      onSave={(name) => {
-                        const id = createId('bd');
-                        dispatch({
-                          type: 'ADD_BOARD',
-                          id,
-                          workspaceId: firstWorkspace.id,
-                          name,
-                        });
-                        selectBoard(id);
-                        setIsAddingFirstBoard(false);
-                      }}
-                      onCancel={() => setIsAddingFirstBoard(false)}
-                    />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingFirstBoard(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>새 보드 추가</span>
-                  </button>
-                )
+              {targetEmptyWorkspace ? (
+                <div className="flex flex-col items-center gap-2.5">
+                  {orderedWorkspaces.length > 1 ? (
+                    <div className="flex items-center gap-2 text-xs">
+                      <label
+                        htmlFor="empty-board-ws-select"
+                        className="font-semibold text-slate-600"
+                      >
+                        소속 워크스페이스
+                      </label>
+                      <select
+                        id="empty-board-ws-select"
+                        value={targetEmptyWorkspace.id}
+                        onChange={(e) => setEmptyStateWorkspaceId(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+                      >
+                        {orderedWorkspaces.map((ws) => (
+                          <option key={ws.id} value={ws.id}>
+                            {ws.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+
+                  {isAddingFirstBoard ? (
+                    <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
+                      <InlineTextInput
+                        placeholder="새 보드 이름..."
+                        onSave={(name) => {
+                          const id = createId('bd');
+                          dispatch({
+                            type: 'ADD_BOARD',
+                            id,
+                            workspaceId: targetEmptyWorkspace.id,
+                            name,
+                          });
+                          selectBoard(id);
+                          setIsAddingFirstBoard(false);
+                        }}
+                        onCancel={() => setIsAddingFirstBoard(false)}
+                      />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsAddingFirstBoard(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {orderedWorkspaces.length > 1
+                          ? `"${targetEmptyWorkspace.name}"에 새 보드 추가`
+                          : '새 보드 추가'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               ) : isAddingFirstWorkspace ? (
                 <div className="w-full max-w-xs rounded-xl border border-indigo-200 bg-white p-3 shadow-xs">
                   <InlineTextInput

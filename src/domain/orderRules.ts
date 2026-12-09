@@ -132,3 +132,34 @@ export function moveOrReorderCard(
     return upd ? { ...c, lineId: upd.lineId, order: upd.order } : c;
   });
 }
+
+export function applyCardDragOverTarget(
+  cards: readonly Card[],
+  activeCardId: string,
+  overTarget: {
+    readonly kind: 'line' | 'card';
+    readonly entityId: string;
+  },
+): Card[] {
+  const activeCard = cards.find(
+    (c) => c.id === activeCardId && !isCardArchived(c),
+  );
+  if (!activeCard) return [...cards];
+
+  if (overTarget.kind === 'card') {
+    if (overTarget.entityId === activeCardId) return [...cards];
+    const overCard = cards.find(
+      (c) => c.id === overTarget.entityId && !isCardArchived(c),
+    );
+    if (!overCard) return [...cards];
+    return moveOrReorderCard(cards, activeCardId, overCard.lineId, overCard.id);
+  }
+
+  // Hovering a column container (`line:*`): only move when entering a DIFFERENT column
+  // (e.g., an empty column or below another column's cards). Hovering the card's own column
+  // header must NOT teleport the top card to the bottom of its column.
+  if (activeCard.lineId === overTarget.entityId) {
+    return [...cards];
+  }
+  return moveOrReorderCard(cards, activeCardId, overTarget.entityId);
+}

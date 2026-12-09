@@ -15,6 +15,7 @@ import {
   PRESET_TAG_COLORS,
 } from '../../domain/tagRules';
 import type { Tag, TagScope } from '../../domain/types';
+import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TagBadge } from '../ui/TagBadge';
@@ -235,6 +236,10 @@ export function TagManagementView() {
       color: validColor,
     });
     setEditingDraft(null);
+    focusFallbackAfterRemoval([
+      `[data-tag-edit-btn="${tag.id}"]`,
+      '#new-tag-name',
+    ]);
   };
 
   const globalTags = useMemo(
@@ -281,6 +286,8 @@ export function TagManagementView() {
           <div className="flex items-center gap-2">
             <input
               type="text"
+              autoFocus
+              aria-label="태그 이름 수정"
               value={editingDraft.name}
               onChange={(e) =>
                 setEditingDraft({
@@ -296,11 +303,15 @@ export function TagManagementView() {
                   handleSaveEdit(tag);
                 } else if (e.key === 'Escape') {
                   setEditingDraft(null);
+                  focusFallbackAfterRemoval([
+                    `[data-tag-edit-btn="${tag.id}"]`,
+                    '#new-tag-name',
+                  ]);
                 }
               }}
               className="min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
             />
-            <div className="inline-flex items-center gap-1.25 rounded-md border border-slate-200 bg-white px-2 py-0.75">
+            <div className="inline-flex min-h-6 items-center gap-1.25 rounded-md border border-slate-200 bg-white px-2 py-0.75">
               <input
                 type="color"
                 aria-label="태그 색상 선택기"
@@ -312,7 +323,7 @@ export function TagManagementView() {
                     error: null,
                   })
                 }
-                className="h-4 w-4 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                className="h-5 w-6 shrink-0 cursor-pointer border-0 bg-transparent p-0"
               />
               <input
                 type="text"
@@ -368,15 +379,21 @@ export function TagManagementView() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setEditingDraft(null)}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                onClick={() => {
+                  setEditingDraft(null);
+                  focusFallbackAfterRemoval([
+                    `[data-tag-edit-btn="${tag.id}"]`,
+                    '#new-tag-name',
+                  ]);
+                }}
+                className="min-h-6 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
               >
                 취소
               </button>
               <button
                 type="button"
                 onClick={() => handleSaveEdit(tag)}
-                className="rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                className="min-h-6 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
               >
                 저장
               </button>
@@ -398,9 +415,10 @@ export function TagManagementView() {
         className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/90 px-3 py-2"
       >
         <TagBadge tag={tag} showDot />
-        <div className="flex shrink-0 items-center gap-2.5 text-[11.5px] font-medium text-slate-500">
+        <div className="flex shrink-0 items-center gap-2 text-[11.5px] font-medium text-slate-500">
           <button
             type="button"
+            data-tag-edit-btn={tag.id}
             onClick={() =>
               setEditingDraft({
                 tagId: tag.id,
@@ -409,17 +427,17 @@ export function TagManagementView() {
                 error: null,
               })
             }
-            className="inline-flex items-center gap-1 hover:text-slate-900"
+            className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 hover:bg-slate-200/60 hover:text-slate-900"
           >
-            <Pencil className="h-3 w-3" />
+            <Pencil className="h-3 w-3" aria-hidden="true" />
             <span>이름·색상 수정</span>
           </button>
           <button
             type="button"
             onClick={() => setDeletingTag(tag)}
-            className="inline-flex items-center gap-1 text-red-600 hover:text-red-700"
+            className="inline-flex min-h-6 items-center gap-1 rounded px-1.5 text-red-600 hover:bg-red-50 hover:text-red-700"
           >
-            <Trash2 className="h-3 w-3" />
+            <Trash2 className="h-3 w-3" aria-hidden="true" />
             <span>삭제</span>
           </button>
         </div>
@@ -555,7 +573,7 @@ export function TagManagementView() {
                       onClick={() => setNewTagColor(hex)}
                       style={swatchStyle}
                       aria-label={`프리셋 색상 ${hex}`}
-                      className={`dynamic-swatch-fg flex h-5.5 w-5.5 items-center justify-center rounded-full transition-transform ${
+                      className={`dynamic-swatch-fg flex h-6 w-6 items-center justify-center rounded-full transition-transform ${
                         selected
                           ? 'scale-110 ring-2 ring-indigo-600 ring-offset-2'
                           : 'hover:scale-105'
@@ -567,7 +585,7 @@ export function TagManagementView() {
                 })}
               </div>
 
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.25 py-1 focus-within:border-indigo-500 focus-within:bg-white">
+              <div className="inline-flex min-h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.25 py-1 focus-within:border-indigo-500 focus-within:bg-white">
                 <input
                   type="color"
                   aria-label="새 태그 색상 선택기"
@@ -576,7 +594,7 @@ export function TagManagementView() {
                     setNewTagColor(e.target.value.toUpperCase());
                     setCreateError(null);
                   }}
-                  className="h-4 w-4 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                  className="h-5 w-6 shrink-0 cursor-pointer border-0 bg-transparent p-0"
                 />
                 <input
                   type="text"
@@ -786,6 +804,11 @@ export function TagManagementView() {
             dispatch({ type: 'DELETE_TAG', tagId: deletingTag.id });
           }
           setDeletingTag(null);
+          focusFallbackAfterRemoval([
+            '[data-tag-edit-btn]',
+            '#new-tag-name',
+            '[data-view-heading="true"]',
+          ]);
         }}
       />
     </div>

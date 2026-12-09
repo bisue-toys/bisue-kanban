@@ -289,6 +289,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                   <div className="flex items-center gap-1.5">
                     <input
                       type="date"
+                      max="9999-12-31"
                       aria-label="조회 시작일"
                       value={boardFilter.customRangeStart}
                       onChange={(e) =>
@@ -299,6 +300,7 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
                     <span className="text-xs text-slate-500">~</span>
                     <input
                       type="date"
+                      max="9999-12-31"
                       aria-label="조회 종료일"
                       value={boardFilter.customRangeEnd}
                       onChange={(e) =>

@@ -9,6 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Archive,
   ArrowRightLeft,
@@ -550,8 +551,13 @@ export const CardContextMenu = forwardRef<
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Zero-size fixed anchor for cursor-positioned right-click opens */}
-      <span ref={anchorRef} className="kb-menu-anchor" />
+      {/* Zero-size fixed anchor portaled to document.body so ancestor translate/transform on KanbanCard never offsets cursor coordinates */}
+      {typeof document !== 'undefined'
+        ? createPortal(
+            <span ref={anchorRef} className="kb-menu-anchor" />,
+            document.body,
+          )
+        : null}
 
       {/* Always-visible >= 24x24 CSS px menu trigger button immediately preceding its popover */}
       <button
