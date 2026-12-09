@@ -181,7 +181,7 @@ export const KanbanLine = memo(function KanbanLine({
               {...listeners}
               title="드래그하여 라인 순서 변경"
               aria-label={`${line.title} 라인 이동 핸들`}
-              className="inline-flex min-h-6 min-w-6 cursor-grab items-center justify-center rounded text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing"
+              className="inline-flex min-h-6 min-w-6 cursor-grab touch-none items-center justify-center rounded text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 active:cursor-grabbing"
             >
               <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

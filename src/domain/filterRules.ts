@@ -96,8 +96,15 @@ export function getWeekBoundsMondayToSunday(todayIso: string): {
   };
 }
 
+const PLAIN_TEXT_CACHE_MAX = 400;
+const plainTextCache = new Map<string, string>();
+
 export function stripMarkdownToPlainText(markdown: string): string {
   if (!markdown) return '';
+  const cached = plainTextCache.get(markdown);
+  if (cached !== undefined) {
+    return cached;
+  }
 
   // Extract fenced and inline code tokens first so snake_case / pointer identifiers (`VITE_BASE_PATH`, `a * b`) stay intact
   const preservedCodeTokens: string[] = [];
@@ -128,12 +135,21 @@ export function stripMarkdownToPlainText(markdown: string): string {
     .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2')
     .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=$|[\s)\]}"'.,!?;:])/gm, '$1$2');
 
-  return stripped
+  const plain = stripped
     .replace(/@@KBCODETOKEN(\d+)@@/g, (_full, rawIdx: string) => {
       return preservedCodeTokens[Number(rawIdx)] ?? '';
     })
     .replace(/\s+/g, ' ')
     .trim();
+
+  if (plainTextCache.size >= PLAIN_TEXT_CACHE_MAX) {
+    const oldestKey = plainTextCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      plainTextCache.delete(oldestKey);
+    }
+  }
+  plainTextCache.set(markdown, plain);
+  return plain;
 }
 
 export function matchesSearchQuery(card: Card, rawQuery: string): boolean {

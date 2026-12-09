@@ -544,10 +544,23 @@ export function CardDetailModal() {
                             <button
                               key={tag.id}
                               type="button"
+                              data-unattached-tag-btn="true"
                               onClick={() => {
+                                const willClose = unattachedTags.length <= 1;
                                 attachTag(tag);
-                                if (unattachedTags.length <= 1) {
+                                if (willClose) {
                                   setTagDropdownOpen(false);
+                                  window.requestAnimationFrame(() => {
+                                    tagTriggerRef.current?.focus();
+                                  });
+                                } else {
+                                  window.requestAnimationFrame(() => {
+                                    const nextBtn =
+                                      tagDropdownRef.current?.querySelector<HTMLButtonElement>(
+                                        '[data-unattached-tag-btn="true"]',
+                                      );
+                                    (nextBtn ?? tagTriggerRef.current)?.focus();
+                                  });
                                 }
                               }}
                               className="flex items-center justify-between rounded-lg px-2 py-1.25 text-left hover:bg-slate-50"
@@ -640,24 +653,37 @@ export function CardDetailModal() {
                     onChange={(e) => {
                       const nextStart = e.target.value;
                       setRangeStartDraft(nextStart);
-                      // Only commit immediately when a complete 4-digit year is already in valid range order;
-                      // never overwrite `endDate` with partial keystrokes like `0002-12-09`.
-                      if (
-                        isCompleteFourDigitYearIsoDate(nextStart) &&
-                        isCompleteFourDigitYearIsoDate(rangeEndDraft) &&
-                        nextStart <= rangeEndDraft
-                      ) {
+                      // Commit immediately once a full 4-digit year (`>= 1900`) is chosen, auto-advancing `endDate` if needed;
+                      // partial keystrokes like `0002-12-09` (`< 1900`) remain buffered in draft without touching `endDate`.
+                      if (isCompleteFourDigitYearIsoDate(nextStart)) {
+                        const nextEnd =
+                          isCompleteFourDigitYearIsoDate(rangeEndDraft) &&
+                          nextStart <= rangeEndDraft
+                            ? rangeEndDraft
+                            : nextStart;
+                        if (nextEnd !== rangeEndDraft) {
+                          setRangeEndDraft(nextEnd);
+                        }
                         updateSchedule({
                           mode: 'range',
                           startDate: nextStart,
-                          endDate: rangeEndDraft,
+                          endDate: nextEnd,
                         });
                       }
                     }}
                     onBlur={() => {
                       isScheduleFocusedRef.current = false;
                       if (!rangeStartDraft) {
-                        updateSchedule(null);
+                        if (isValidIsoDate(rangeEndDraft)) {
+                          setRangeStartDraft(rangeEndDraft);
+                          updateSchedule({
+                            mode: 'range',
+                            startDate: rangeEndDraft,
+                            endDate: rangeEndDraft,
+                          });
+                        } else {
+                          updateSchedule(null);
+                        }
                         return;
                       }
                       if (!isValidIsoDate(rangeStartDraft)) {
@@ -696,14 +722,18 @@ export function CardDetailModal() {
                     onChange={(e) => {
                       const nextEnd = e.target.value;
                       setRangeEndDraft(nextEnd);
-                      if (
-                        isCompleteFourDigitYearIsoDate(rangeStartDraft) &&
-                        isCompleteFourDigitYearIsoDate(nextEnd) &&
-                        rangeStartDraft <= nextEnd
-                      ) {
+                      if (isCompleteFourDigitYearIsoDate(nextEnd)) {
+                        const nextStart =
+                          isCompleteFourDigitYearIsoDate(rangeStartDraft) &&
+                          rangeStartDraft <= nextEnd
+                            ? rangeStartDraft
+                            : nextEnd;
+                        if (nextStart !== rangeStartDraft) {
+                          setRangeStartDraft(nextStart);
+                        }
                         updateSchedule({
                           mode: 'range',
-                          startDate: rangeStartDraft,
+                          startDate: nextStart,
                           endDate: nextEnd,
                         });
                       }
@@ -711,7 +741,16 @@ export function CardDetailModal() {
                     onBlur={() => {
                       isScheduleFocusedRef.current = false;
                       if (!rangeEndDraft) {
-                        updateSchedule(null);
+                        if (isValidIsoDate(rangeStartDraft)) {
+                          setRangeEndDraft(rangeStartDraft);
+                          updateSchedule({
+                            mode: 'range',
+                            startDate: rangeStartDraft,
+                            endDate: rangeStartDraft,
+                          });
+                        } else {
+                          updateSchedule(null);
+                        }
                         return;
                       }
                       if (!isValidIsoDate(rangeEndDraft)) {

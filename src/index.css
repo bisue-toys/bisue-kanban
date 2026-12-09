@@ -17,6 +17,13 @@
   #root {
     height: 100%;
     word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
   }
 
   button:not(:disabled),

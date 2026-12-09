@@ -421,6 +421,10 @@ export function InitialSetupWizard() {
     }
 
     if (stepIndex === 1) {
+      if (customTagName.trim() && !normalizeHexColor(customTagColor)) {
+        setCustomTagError('올바른 #HEX 색상 코드(예: #2563EB)를 입력해 주세요.');
+        return;
+      }
       commitPendingStepDrafts();
       setStepIndex(2);
       return;
@@ -866,6 +870,9 @@ export function InitialSetupWizard() {
                         onClick={() => {
                           setSelectedTags([]);
                           setStarterCardTagKeys([]);
+                          setStarterCards((prev) =>
+                            prev.map((c) => ({ ...c, tagKeys: [] })),
+                          );
                         }}
                         className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-50"
                       >
@@ -1018,20 +1025,28 @@ export function InitialSetupWizard() {
                   </div>
 
                   <div className="flex items-center gap-1">
-                    {CUSTOM_TAG_COLOR_SWATCHES.slice(0, 6).map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => setCustomTagColor(hex)}
-                        aria-label={`태그 색상 ${hex} 선택`}
-                        style={{ backgroundColor: hex }}
-                        className={`h-6 w-6 rounded-full border transition-transform ${
-                          customTagColor.toUpperCase() === hex.toUpperCase()
-                            ? 'scale-110 border-slate-900 ring-2 ring-indigo-500/30'
-                            : 'border-black/15'
-                        }`}
-                      />
-                    ))}
+                    {CUSTOM_TAG_COLOR_SWATCHES.slice(0, 6).map((hex) => {
+                      const isSelected =
+                        customTagColor.toUpperCase() === hex.toUpperCase();
+                      return (
+                        <button
+                          key={hex}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setCustomTagColor(hex);
+                            setCustomTagError(null);
+                          }}
+                          aria-label={`태그 색상 ${hex} 선택`}
+                          style={{ backgroundColor: hex }}
+                          className={`h-6 w-6 rounded-full border transition-transform ${
+                            isSelected
+                              ? 'scale-110 border-slate-900 ring-2 ring-indigo-500/30'
+                              : 'border-black/15'
+                          }`}
+                        />
+                      );
+                    })}
                     <div className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 focus-within:border-indigo-500">
                       <label htmlFor={customTagColorId} className="sr-only">
                         직접 색상 선택

@@ -86,6 +86,8 @@ export function WysiwygMarkdownEditor({
   const lastEmittedMdRef = useRef<string>(markdown);
   const loadedCardIdRef = useRef<string>(cardId);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const linkTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const imageTriggerRef = useRef<HTMLButtonElement | null>(null);
   const onChangeMarkdownRef = useRef(onChangeMarkdown);
   onChangeMarkdownRef.current = onChangeMarkdown;
   const debounceTimerRef = useRef<number | null>(null);
@@ -218,6 +220,18 @@ export function WysiwygMarkdownEditor({
       </div>
     );
   }
+
+  const dismissPopoverAndRestoreFocus = (kind: 'link' | 'image') => {
+    setActivePopover(null);
+    setPopoverError(null);
+    window.requestAnimationFrame(() => {
+      if (kind === 'link') {
+        linkTriggerRef.current?.focus();
+      } else {
+        imageTriggerRef.current?.focus();
+      }
+    });
+  };
 
   const isValidHttpHostname = (hostname: string): boolean =>
     hostname === 'localhost' ||
@@ -497,6 +511,7 @@ export function WysiwygMarkdownEditor({
             표
           </button>
           <button
+            ref={linkTriggerRef}
             type="button"
             aria-label="링크 삽입"
             aria-expanded={activePopover === 'link'}
@@ -513,6 +528,7 @@ export function WysiwygMarkdownEditor({
             링크
           </button>
           <button
+            ref={imageTriggerRef}
             type="button"
             aria-label="외부 이미지 삽입"
             aria-expanded={activePopover === 'image'}
@@ -643,12 +659,21 @@ export function WysiwygMarkdownEditor({
 
         {activePopover === 'link' ? (
           <div
+            onBlur={(e) => {
+              if (
+                e.relatedTarget !== null &&
+                !e.currentTarget.contains(e.relatedTarget as Node) &&
+                e.relatedTarget !== linkTriggerRef.current
+              ) {
+                setActivePopover(null);
+                setPopoverError(null);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                setActivePopover(null);
-                setPopoverError(null);
+                dismissPopoverAndRestoreFocus('link');
               }
             }}
             className="kb-popover-left absolute top-10 left-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg"
@@ -683,10 +708,7 @@ export function WysiwygMarkdownEditor({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setActivePopover(null);
-                  setPopoverError(null);
-                }}
+                onClick={() => dismissPopoverAndRestoreFocus('link')}
                 className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 닫기
@@ -702,12 +724,21 @@ export function WysiwygMarkdownEditor({
 
         {activePopover === 'image' ? (
           <div
+            onBlur={(e) => {
+              if (
+                e.relatedTarget !== null &&
+                !e.currentTarget.contains(e.relatedTarget as Node) &&
+                e.relatedTarget !== imageTriggerRef.current
+              ) {
+                setActivePopover(null);
+                setPopoverError(null);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                setActivePopover(null);
-                setPopoverError(null);
+                dismissPopoverAndRestoreFocus('image');
               }
             }}
             className="kb-popover-left absolute top-10 left-3 z-30 flex max-w-[calc(100%-1.5rem)] flex-col gap-1.5 rounded-lg border border-slate-200 bg-white p-2.5 shadow-lg"
@@ -757,10 +788,7 @@ export function WysiwygMarkdownEditor({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setActivePopover(null);
-                  setPopoverError(null);
-                }}
+                onClick={() => dismissPopoverAndRestoreFocus('image')}
                 className="rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 닫기

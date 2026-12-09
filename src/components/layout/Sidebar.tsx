@@ -79,6 +79,7 @@ export function Sidebar() {
   const expandButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeDrawerButtonRef = useRef<HTMLButtonElement | null>(null);
   const wasMobileOverlayOpenRef = useRef(false);
+  const prevDesktopCollapsedRef = useRef(sidebarCollapsed);
 
   useEffect(() => {
     if (
@@ -115,6 +116,28 @@ export function Sidebar() {
       ]);
     }
   }, [isMobileOverlayDrawer]);
+
+  // Preserve keyboard focus across desktop sidebar collapse / expand rail swap
+  useEffect(() => {
+    const prevCollapsed = prevDesktopCollapsedRef.current;
+    prevDesktopCollapsedRef.current = sidebarCollapsed;
+    if (isNarrowViewport || isTutorialOpen || prevCollapsed === sidebarCollapsed) {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      if (
+        typeof document !== 'undefined' &&
+        (document.activeElement === null ||
+          document.activeElement === document.body)
+      ) {
+        if (sidebarCollapsed) {
+          expandButtonRef.current?.focus();
+        } else {
+          closeDrawerButtonRef.current?.focus();
+        }
+      }
+    });
+  }, [sidebarCollapsed, isNarrowViewport, isTutorialOpen]);
 
   useEffect(() => {
     if (!isMobileOverlayDrawer || pendingConfirm !== null) return;

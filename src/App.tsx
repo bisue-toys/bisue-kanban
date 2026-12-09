@@ -7,6 +7,7 @@ import { InitialSetupWizard } from './components/setup/InitialSetupWizard';
 import { TagManagementView } from './components/tags/TagManagementView';
 import { OnboardingTutorial } from './components/tutorial/OnboardingTutorial';
 import { InlineTextInput } from './components/ui/InlineTextInput';
+import { AppErrorBoundary } from './components/ui/AppErrorBoundary';
 import { createId } from './domain/id';
 import { sortByOrder } from './domain/orderRules';
 import { KanbanProvider } from './state/KanbanContext';
@@ -233,8 +234,10 @@ function KanbanWorkspaceShell() {
 
 export function App() {
   return (
-    <KanbanProvider>
-      <KanbanWorkspaceShell />
-    </KanbanProvider>
+    <AppErrorBoundary>
+      <KanbanProvider>
+        <KanbanWorkspaceShell />
+      </KanbanProvider>
+    </AppErrorBoundary>
   );
 }

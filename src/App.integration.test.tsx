@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { KanbanCard } from './components/board/KanbanCard';
+import { computeCardDragInsertAfter } from './domain/orderRules';
 import { WysiwygMarkdownEditor } from './components/card-modal/WysiwygMarkdownEditor';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { ModalDialog } from './components/ui/ModalDialog';
@@ -630,5 +631,145 @@ describe('App & KanbanCard UI integration tests', () => {
     expect(emittedMarkdown.some((m) => m.includes('https://example.com/arch.png'))).toBe(
       true,
     );
+  });
+
+  it('keeps parent CardDetailModal open when cancelling a nested ConfirmDialog (no React 19 dialog close bubbling) and fires onAfterClose on user close', async () => {
+    localStorage.setItem('bisue-kanban:v1:tutorial-completed', '1');
+    localStorage.setItem('bisue-kanban:v1:initial-setup-completed', '1');
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    const addBtn = container.querySelector<HTMLButtonElement>(
+      '[data-tour="line-add-card"]',
+    );
+    await act(async () => {
+      addBtn?.click();
+    });
+    const inlineInput = container.querySelector<HTMLInputElement>(
+      'input[placeholder="새 카드 제목을 입력하세요..."]',
+    );
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      inputSetter?.call(inlineInput, '중첩 모달 유지 검증 카드');
+      inlineInput?.dispatchEvent(new Event('input', { bubbles: true }));
+      inlineInput?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+
+    const cardBody = container.querySelector<HTMLElement>(
+      '[data-card-body="true"]',
+    );
+    await act(async () => {
+      cardBody?.click();
+      await import('./components/card-modal/WysiwygMarkdownEditor');
+    });
+
+    expect(
+      container.querySelector<HTMLInputElement>('input[aria-label="카드 제목"]')
+        ?.value,
+    ).toBe('중첩 모달 유지 검증 카드');
+
+    // Click '카드 삭제' inside CardDetailModal to open nested ConfirmDialog, then click '취소'
+    const deleteCardTrigger = Array.from(
+      container.querySelectorAll('button'),
+    ).find((b) => b.textContent?.trim() === '카드 삭제');
+    expect(deleteCardTrigger).toBeDefined();
+    await act(async () => {
+      deleteCardTrigger?.click();
+    });
+
+    const cancelNestedBtn = Array.from(
+      container.querySelectorAll('button'),
+    ).find((b) => b.textContent?.trim() === '취소');
+    expect(cancelNestedBtn).toBeDefined();
+    await act(async () => {
+      cancelNestedBtn?.click();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    // Parent CardDetailModal MUST still be open!
+    const survivingTitleInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="카드 제목"]',
+    );
+    expect(survivingTitleInput?.value).toBe('중첩 모달 유지 검증 카드');
+
+    // User-initiated close of CardDetailModal must invoke onAfterClose and unmount CardDetailModal content
+    const outerDialog = survivingTitleInput?.closest('dialog');
+    expect(outerDialog).not.toBeNull();
+    await act(async () => {
+      outerDialog?.close();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(
+      container.querySelector('input[aria-label="카드 제목"]'),
+    ).toBeNull();
+  });
+
+  it('computes keyboard card reordering direction from card order even when moving a tall card past a short card', () => {
+    const cards: Card[] = [
+      {
+        id: 'cd_tall',
+        boardId: 'bd_1',
+        lineId: 'ln_1',
+        title: '태그·체크리스트 포함 긴 카드',
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 0,
+        createdAt: '2026-12-09T00:00:00Z',
+      },
+      {
+        id: 'cd_short',
+        boardId: 'bd_1',
+        lineId: 'ln_1',
+        title: '짧은 카드',
+        contentMarkdown: '',
+        tagIds: [],
+        checklistGroups: [],
+        targetSchedule: null,
+        order: 1,
+        createdAt: '2026-12-09T00:00:00Z',
+      },
+    ];
+
+    // Simulate @dnd-kit sortableKeyboardCoordinates on ArrowDown: bottom edges align (translated.bottom = 130, height = 130 -> center 65)
+    // while short over card has top = 84, height = 46 -> center 107 (activeCenterY < overCenterY by 42px!)
+    const fakeActive = {
+      id: 'card:cd_tall',
+      rect: {
+        current: {
+          initial: { top: 0, bottom: 130, left: 0, right: 260, width: 260, height: 130 },
+          translated: { top: 0, bottom: 130, left: 0, right: 260, width: 260, height: 130 },
+        },
+      },
+    } as unknown as Parameters<typeof computeCardDragInsertAfter>[0];
+
+    const fakeOver = {
+      id: 'card:cd_short',
+      rect: { top: 84, bottom: 130, left: 0, right: 260, width: 260, height: 46 },
+    } as unknown as Parameters<typeof computeCardDragInsertAfter>[1];
+
+    expect(
+      computeCardDragInsertAfter(
+        fakeActive,
+        fakeOver,
+        { kind: 'card', entityId: 'cd_short' },
+        cards,
+        'cd_tall',
+        true,
+      ),
+    ).toBe(true);
   });
 });

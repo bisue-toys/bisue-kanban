@@ -73,8 +73,45 @@ export function ModalDialog({
   const closingInFlightRef = useRef(false);
   const suppressNextCloseCallbackRef = useRef(false);
   const closeGenerationRef = useRef(0);
+  const afterCloseGenerationRef = useRef(0);
+  const wasEverOpenedRef = useRef(false);
   const latestOpenRef = useRef(open);
   latestOpenRef.current = open;
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
+
+  const scheduleAfterCloseCleanup = useCallback(
+    (dialog: HTMLDialogElement) => {
+      if (!wasEverOpenedRef.current || latestOpenRef.current) return;
+      wasEverOpenedRef.current = false;
+      const cleanupGen = ++afterCloseGenerationRef.current;
+
+      const finishCleanup = () => {
+        if (
+          cleanupGen !== afterCloseGenerationRef.current ||
+          latestOpenRef.current
+        ) {
+          return;
+        }
+        onAfterCloseRef.current?.();
+      };
+
+      const animations =
+        typeof dialog.getAnimations === 'function'
+          ? dialog.getAnimations({ subtree: true })
+          : [];
+      if (animations.length === 0) {
+        finishCleanup();
+        return;
+      }
+
+      void Promise.race([
+        Promise.allSettled(animations.map((anim) => anim.finished)),
+        new Promise((resolve) => setTimeout(resolve, 260)),
+      ]).then(finishCleanup);
+    },
+    [],
+  );
 
   const animateCloseDialog = useCallback(
     async (dialog: HTMLDialogElement, suppressCloseCallback: boolean) => {
@@ -133,8 +170,10 @@ export function ModalDialog({
     if (!dialog) return;
 
     if (open) {
-      // Cancel any in-flight exit animation even if `dialog.open` is still true during the 220ms transition
+      // Cancel any in-flight exit animation or after-close unmount even if `dialog.open` is still true
       closeGenerationRef.current += 1;
+      afterCloseGenerationRef.current += 1;
+      wasEverOpenedRef.current = true;
       dialog.removeAttribute('data-closing');
       closingInFlightRef.current = false;
       suppressNextCloseCallbackRef.current = false;
@@ -144,8 +183,11 @@ export function ModalDialog({
     } else if (dialog.open) {
       // Parent already transitioned `open` to false (e.g., ConfirmDialog onConfirm); do not fire `onClose` again on native close
       void animateCloseDialog(dialog, true);
+    } else if (wasEverOpenedRef.current) {
+      // Native dialog closed first (user clicked X / Escape / backdrop) and parent just synced `open` to false
+      scheduleAfterCloseCleanup(dialog);
     }
-  }, [open, animateCloseDialog]);
+  }, [open, animateCloseDialog, scheduleAfterCloseCleanup]);
 
   // Guarantee native dialog.close() focus restoration even if parent unmounts abruptly
   useEffect(() => {
@@ -196,6 +238,10 @@ export function ModalDialog({
   };
 
   const handleCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
+    // Prevent nested `<dialog>` (e.g. ConfirmDialog inside CardDetailModal) from bubbling React 19 synthetic `cancel` up the Fiber tree
+    if (event.target !== event.currentTarget) return;
+    event.stopPropagation();
+
     if (!closeOnEscape || (canCancelOnEscape && !canCancelOnEscape())) {
       event.preventDefault();
       return;
@@ -220,7 +266,11 @@ export function ModalDialog({
       aria-labelledby={ariaLabelledBy}
       aria-label={ariaLabel}
       onCancel={handleCancel}
-      onClose={() => {
+      onClose={(event) => {
+        // Prevent nested `<dialog>` (e.g. ConfirmDialog inside CardDetailModal/ArchiveModal) from closing outer modals via React 19 Fiber traversal
+        if (event.target !== event.currentTarget) return;
+        event.stopPropagation();
+
         if (dialogRef.current) {
           dialogRef.current.returnValue = '';
           dialogRef.current.removeAttribute('data-closing');
@@ -231,8 +281,8 @@ export function ModalDialog({
         if (!wasSuppressed) {
           onClose();
         }
-        if (!latestOpenRef.current) {
-          onAfterClose?.();
+        if (!latestOpenRef.current && dialogRef.current) {
+          scheduleAfterCloseCleanup(dialogRef.current);
         }
       }}
       onPointerDown={handlePointerDown}

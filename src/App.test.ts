@@ -4,6 +4,10 @@ import {
   validateAndParseBackupJson,
 } from './domain/backupSchema';
 import {
+  sanitizeImportedMarkdown,
+  stripBase64ImagesFromMarkdown,
+} from './domain/markdownPolicy';
+import {
   createSampleKanbanData,
   createTutorialPreviewKanbanData,
 } from './domain/seed';
@@ -168,5 +172,38 @@ describe('backupSchema security & referential integrity', () => {
     expect(preview.cards.filter((c) => Boolean(c.archivedAt)).length).toBe(
       base.cards.length,
     );
+
+    // Synthesizes ephemeral preview workspace/board/lines when user replays tutorial on an empty 0-line or 0-board workspace
+    const emptyWorkspacePreview = createTutorialPreviewKanbanData(
+      {
+        schemaVersion: 1,
+        workspaces: [],
+        boards: [],
+        lines: [],
+        tags: [],
+        cards: [],
+      },
+      '2026-12-09T02:00:00Z',
+    );
+    expect(emptyWorkspacePreview.workspaces.length).toBe(1);
+    expect(emptyWorkspacePreview.boards.length).toBe(1);
+    expect(emptyWorkspacePreview.lines.length).toBe(3);
+    expect(
+      emptyWorkspacePreview.cards.some(
+        (c) => c.id === 'cd_tutorial_preview_sample',
+      ),
+    ).toBe(true);
+  });
+
+  it('processes adversarial unclosed bracket + backslash strings in linear O(N) time without ReDoS backtracking', () => {
+    const adversarial = `[${'\\'.repeat(250)} and ![${'\\'.repeat(250)}`;
+    const t0 = performance.now();
+    const out1 = stripBase64ImagesFromMarkdown(adversarial);
+    const out2 = sanitizeImportedMarkdown(adversarial);
+    const elapsedMs = performance.now() - t0;
+
+    expect(out1).toBe(adversarial);
+    expect(out2).toBe(adversarial);
+    expect(elapsedMs).toBeLessThan(100);
   });
 });

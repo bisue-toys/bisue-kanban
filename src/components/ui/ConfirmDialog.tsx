@@ -32,7 +32,7 @@ export function ConfirmDialog({
       ariaLabelledBy={titleId}
       maxWidthClassName="max-w-md"
     >
-      <div className="flex flex-col gap-4 p-6">
+      <div className="flex max-h-[calc(100dvh-2.25rem)] flex-col gap-4 overflow-y-auto p-6">
         <div className="flex items-start gap-3.5">
           <div
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
@@ -43,11 +43,11 @@ export function ConfirmDialog({
           >
             <AlertTriangle className="h-5 w-5" />
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <h1 id={titleId} className="text-base font-bold text-slate-900">
               {title}
             </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
+            <p className="line-clamp-5 text-sm leading-relaxed break-words text-slate-600">
               {description}
             </p>
           </div>

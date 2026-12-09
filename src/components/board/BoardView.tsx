@@ -12,7 +12,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type Announcements,
@@ -33,7 +34,11 @@ import {
   isBoardFilterActive,
 } from '../../domain/filterRules';
 import { isPristineInitialWorkspace } from '../../domain/initialSetup';
-import { applyCardDragOverTarget, sortByOrder } from '../../domain/orderRules';
+import {
+  applyCardDragOverTarget,
+  computeCardDragInsertAfter,
+  sortByOrder,
+} from '../../domain/orderRules';
 import { getAvailableTagsForBoard } from '../../domain/tagRules';
 import {
   isCardArchived,
@@ -70,35 +75,7 @@ function parseSortableId(rawId: string | number): {
   return null;
 }
 
-function computeCardDragInsertAfter(
-  active: DragOverEvent['active'],
-  over: NonNullable<DragOverEvent['over']>,
-  overParsed: { readonly kind: 'line' | 'card'; readonly entityId: string },
-  currentCards: readonly Card[],
-  activeCardId: string,
-): boolean {
-  const translated = active.rect.current.translated;
-  if (!translated) return false;
-  const activeCenterY = translated.top + translated.height / 2;
-
-  if (overParsed.kind === 'line') {
-    const headerThreshold = Math.min(84, over.rect.height * 0.35);
-    return activeCenterY > over.rect.top + headerThreshold;
-  }
-
-  const overCenterY = over.rect.top + over.rect.height / 2;
-  // KeyboardSensor snaps `translated.top` onto `over.rect.top` (`activeCenterY ≈ overCenterY`):
-  // break ties by card order within the same line so ArrowDown/ArrowUp swaps deterministically.
-  if (Math.abs(activeCenterY - overCenterY) <= 2) {
-    const activeCard = currentCards.find((c) => c.id === activeCardId);
-    const overCard = currentCards.find((c) => c.id === overParsed.entityId);
-    if (activeCard && overCard && activeCard.lineId === overCard.lineId) {
-      return activeCard.order < overCard.order;
-    }
-  }
-
-  return activeCenterY > overCenterY;
-}
+const EMPTY_VISIBLE_CARDS: readonly Card[] = [];
 
 export function BoardView({ board, filterSlot }: BoardViewProps) {
   const {
@@ -149,8 +126,11 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   }, []);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 5 },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 220, tolerance: 6 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
@@ -334,8 +314,13 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     [activeDragLineId, boardLines],
   );
 
+  const isKeyboardDragRef = useRef(false);
+
   const handleDragStart = (event: DragStartEvent) => {
     lastProcessedOverIdRef.current = null;
+    isKeyboardDragRef.current =
+      typeof KeyboardEvent !== 'undefined' &&
+      event.activatorEvent instanceof KeyboardEvent;
     const parsed = parseSortableId(event.active.id);
     if (parsed?.kind === 'card') {
       setDragPreviewCards(allBoardCards);
@@ -350,6 +335,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
 
   const handleDragCancel = () => {
     lastProcessedOverIdRef.current = null;
+    isKeyboardDragRef.current = false;
     setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
@@ -370,6 +356,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       overParsed,
       currentCards,
       activeParsed.entityId,
+      isKeyboardDragRef.current,
     );
     const overKey = `${String(over.id)}:${insertAfter ? 'after' : 'before'}`;
     if (lastProcessedOverIdRef.current === overKey) return;
@@ -386,7 +373,9 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
   const handleDragEnd = (event: DragEndEvent) => {
     const currentPreview = dragPreviewCards ?? allBoardCards;
     const alreadyAppliedOverId = lastProcessedOverIdRef.current;
+    const wasKeyboardDrag = isKeyboardDragRef.current;
     lastProcessedOverIdRef.current = null;
+    isKeyboardDragRef.current = false;
     setDragPreviewCards(null);
     setActiveDragCardId(null);
     setActiveDragLineId(null);
@@ -417,6 +406,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         overParsed,
         currentPreview,
         activeParsed.entityId,
+        wasKeyboardDrag,
       );
       const overKey = `${String(over.id)}:${insertAfter ? 'after' : 'before'}`;
       // Only apply `overParsed` if `handleDragOver` did not already position the card for this exact `over.id` + half
@@ -491,6 +481,34 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
       toggleCardTag,
       openTagManagement,
     ],
+  );
+
+  const handleCreateCardAtTop = useCallback(
+    (lineId: string, title: string) => {
+      createInlineCardAtTop(board.id, lineId, title);
+    },
+    [createInlineCardAtTop, board.id],
+  );
+
+  const handleRenameLine = useCallback(
+    (lineId: string, title: string) => {
+      dispatch({ type: 'RENAME_LINE', lineId, title });
+    },
+    [dispatch],
+  );
+
+  const handleArchiveLineCards = useCallback(
+    (lineId: string) => {
+      dispatch({ type: 'ARCHIVE_CARDS_IN_LINE', lineId });
+    },
+    [dispatch],
+  );
+
+  const handleDeleteLine = useCallback(
+    (lineId: string) => {
+      dispatch({ type: 'DELETE_LINE', lineId });
+    },
+    [dispatch],
   );
 
   return (
@@ -577,26 +595,20 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
                     line={line}
                     isFirstLine={index === 0}
                     firstTourCardId={firstVisibleTourCardId}
-                    visibleCards={visibleCardsByLineId.get(line.id) ?? []}
+                    visibleCards={
+                      visibleCardsByLineId.get(line.id) ?? EMPTY_VISIBLE_CARDS
+                    }
                     totalCardCount={totalCountByLineId.get(line.id) ?? 0}
                     isFilterActive={filterActive}
                     compactView={board.compactView}
                     todayIso={todayIso}
                     tagMap={tagMap}
                     cardActions={cardActions}
-                    onCreateCardAtTop={(lineId, title) => {
-                      createInlineCardAtTop(board.id, lineId, title);
-                    }}
+                    onCreateCardAtTop={handleCreateCardAtTop}
                     onOpenCard={openCardModal}
-                    onRenameLine={(lineId, title) =>
-                      dispatch({ type: 'RENAME_LINE', lineId, title })
-                    }
-                    onArchiveLineCards={(lineId) =>
-                      dispatch({ type: 'ARCHIVE_CARDS_IN_LINE', lineId })
-                    }
-                    onDeleteLine={(lineId) =>
-                      dispatch({ type: 'DELETE_LINE', lineId })
-                    }
+                    onRenameLine={handleRenameLine}
+                    onArchiveLineCards={handleArchiveLineCards}
+                    onDeleteLine={handleDeleteLine}
                   />
                 ))}
               </SortableContext>

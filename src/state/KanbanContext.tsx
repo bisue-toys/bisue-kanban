@@ -12,7 +12,10 @@ import {
   getTodayLocalIso,
   isBoardFilterActive,
 } from '../domain/filterRules';
-import { createBackupEnvelope } from '../domain/backupSchema';
+import {
+  createBackupEnvelope,
+  validateAndParseBackupJson,
+} from '../domain/backupSchema';
 import { createId } from '../domain/id';
 import {
   hasCompletedInitialSetup,
@@ -235,6 +238,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
   const preferredBoardIdRef = useRef<string | null>(preferredBoardId);
   preferredBoardIdRef.current = preferredBoardId;
 
+  const boardFilterRef = useRef<BoardFilterState>(boardFilter);
+  boardFilterRef.current = boardFilter;
+
   const isTutorialOpenRef = useRef<boolean>(isTutorialOpen);
   isTutorialOpenRef.current = isTutorialOpen;
 
@@ -260,9 +266,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       });
     };
 
-    const refreshStoredFileHandleFromDb = async (
-      snapshotToSync?: KanbanData,
-    ) => {
+    const refreshStoredFileHandleFromDb = async (syncLatestAfterGrant = false) => {
       if (!isLocalFileSyncSupported()) return;
       const storedHandle = await loadStoredFileHandle<SyncFileHandle>();
       if (cancelled) return;
@@ -284,10 +288,10 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
             prev.fileName === storedHandle.name ? prev.lastSyncedAt : null,
           errorMessage: null,
         }));
-        if (snapshotToSync) {
+        if (syncLatestAfterGrant) {
           autoFileWriterRef.current?.scheduleWrite(
             storedHandle,
-            snapshotToSync,
+            dataRef.current,
           );
         }
       } else {
@@ -307,13 +311,40 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
 
       let actualData: KanbanData;
       if (stored) {
-        actualData = stored;
-        lastRemoteSnapshotRef.current = stored;
-        lastSyncedBaseRef.current = stored;
-        rawDispatch({ type: 'REPLACE_ALL_DATA', data: stored });
+        let validatedStored: KanbanData | null = null;
+        try {
+          const parsed = validateAndParseBackupJson(
+            JSON.stringify(createBackupEnvelope(stored)),
+          );
+          if (parsed.ok) {
+            validatedStored = parsed.data;
+          }
+        } catch {
+          validatedStored = null;
+        }
+
+        if (validatedStored) {
+          actualData = validatedStored;
+          dataRef.current = validatedStored;
+          lastRemoteSnapshotRef.current = validatedStored;
+          lastSyncedBaseRef.current = validatedStored;
+          rawDispatch({ type: 'REPLACE_ALL_DATA', data: validatedStored });
+        } else {
+          const recoveredSeed = createInitialKanbanData();
+          actualData = recoveredSeed;
+          dataRef.current = recoveredSeed;
+          lastRemoteSnapshotRef.current = recoveredSeed;
+          lastSyncedBaseRef.current = recoveredSeed;
+          rawDispatch({ type: 'REPLACE_ALL_DATA', data: recoveredSeed });
+          setStorageStatus('error');
+          setStorageErrorMessage(
+            '손상된 브라우저 로컬 데이터가 감지되어 안전한 기본 보드로 복구되었습니다. 백업해 둔 JSON 파일이 있다면 JSON 가져오기로 복원해 주세요.',
+          );
+        }
       } else {
         const seeded = createInitialKanbanData();
         actualData = seeded;
+        dataRef.current = seeded;
         lastRemoteSnapshotRef.current = seeded;
         lastSyncedBaseRef.current = seeded;
         rawDispatch({ type: 'REPLACE_ALL_DATA', data: seeded });
@@ -356,7 +387,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         setIsInitialSetupOpen(true);
       }
 
-      await refreshStoredFileHandleFromDb(actualData);
+      await refreshStoredFileHandleFromDb(true);
     }
 
     void hydrate();
@@ -409,6 +440,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           // equal to `latest` ensures the next persistence effect diffs `latest -> merged` onto disk
           // instead of comparing `merged === merged` and discarding unsaved local overlay edits.
           lastSyncedBaseRef.current = latest;
+          dataRef.current = merged;
           if (!hasLocalOverlay) {
             lastRemoteSnapshotRef.current = merged;
             if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
@@ -445,9 +477,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       );
 
       isNavigatingBackRef.current = false;
-      if (reconciled.cardId === null) {
-        openedCardViaPushRef.current = false;
-      }
+      openedCardViaPushRef.current = false;
       nextHistoryModeRef.current = 'replace';
       setActiveView(reconciled.view);
       setActiveCardId(reconciled.cardId);
@@ -495,17 +525,39 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           return;
         }
 
-        lastSyncedBaseRef.current = result.persistedSnapshot;
-
-        if (seq === saveSeqRef.current) {
-          setStorageStatus('saved');
-          setStorageErrorMessage(null);
-          if (result.mergedWithDisk && dataRef.current === data) {
-            lastRemoteSnapshotRef.current = result.persistedSnapshot;
-            rawDispatch({
-              type: 'REPLACE_ALL_DATA',
-              data: result.persistedSnapshot,
-            });
+        if (result.mergedWithDisk) {
+          // Reconcile disk snapshot (including sibling-tab additions) against the latest live `dataRef.current`
+          // in lockstep with `lastSyncedBaseRef` so sibling-tab entities are never treated as locally deleted,
+          // and write the merged snapshot to any linked local JSON auto-backup file.
+          const { merged, hasLocalOverlay } = reconcileRemoteWithLocalChanges(
+            data,
+            dataRef.current,
+            result.persistedSnapshot,
+          );
+          lastSyncedBaseRef.current = result.persistedSnapshot;
+          dataRef.current = merged;
+          if (!hasLocalOverlay) {
+            lastRemoteSnapshotRef.current = merged;
+            if (seq === saveSeqRef.current) {
+              setStorageStatus('saved');
+              setStorageErrorMessage(null);
+            }
+            if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
+              autoFileWriterRef.current?.scheduleWrite(
+                activeFileHandleRef.current,
+                merged,
+              );
+            }
+          }
+          rawDispatch({
+            type: 'REPLACE_ALL_DATA',
+            data: merged,
+          });
+        } else {
+          lastSyncedBaseRef.current = result.persistedSnapshot;
+          if (seq === saveSeqRef.current) {
+            setStorageStatus('saved');
+            setStorageErrorMessage(null);
           }
         }
 
@@ -755,6 +807,9 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     setIsTutorialOpen(false);
     setActiveCardId(null);
     setIsInitialSetupOpen(true);
+    if (isNarrowScreenViewport()) {
+      setSidebarCollapsed(true);
+    }
   }, []);
 
   const dismissInitialSetup = useCallback(() => {
@@ -1035,7 +1090,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         title: trimmed,
       });
 
-      if (isBoardFilterActive(boardFilter)) {
+      if (isBoardFilterActive(boardFilterRef.current)) {
         setTempExemptIds((prev) => {
           const next = new Set(prev);
           next.add(newId);
@@ -1044,62 +1099,56 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       }
       return newId;
     },
-    [boardFilter],
+    [],
   );
 
-  const duplicateCard = useCallback(
-    (cardId: string): string | null => {
-      const exists = dataRef.current.cards.some((c) => c.id === cardId);
-      if (!exists) return null;
+  const duplicateCard = useCallback((cardId: string): string | null => {
+    const exists = dataRef.current.cards.some((c) => c.id === cardId);
+    if (!exists) return null;
 
-      const newCardId = createId('cd');
-      rawDispatch({
-        type: 'DUPLICATE_CARD',
-        cardId,
-        newCardId,
+    const newCardId = createId('cd');
+    rawDispatch({
+      type: 'DUPLICATE_CARD',
+      cardId,
+      newCardId,
+    });
+
+    if (isBoardFilterActive(boardFilterRef.current)) {
+      setTempExemptIds((prev) => {
+        const next = new Set(prev);
+        next.add(newCardId);
+        return next;
       });
+    }
+    return newCardId;
+  }, []);
 
-      if (isBoardFilterActive(boardFilter)) {
-        setTempExemptIds((prev) => {
-          const next = new Set(prev);
-          next.add(newCardId);
-          return next;
-        });
-      }
-      return newCardId;
-    },
-    [boardFilter],
-  );
+  const toggleCardTag = useCallback((cardId: string, tagId: string) => {
+    const target = dataRef.current.cards.find(
+      (c) => c.id === cardId && !isCardArchived(c),
+    );
+    if (!target) return;
 
-  const toggleCardTag = useCallback(
-    (cardId: string, tagId: string) => {
-      const target = dataRef.current.cards.find(
-        (c) => c.id === cardId && !isCardArchived(c),
-      );
-      if (!target) return;
+    const hasTag = target.tagIds.includes(tagId);
+    const nextTagIds = hasTag
+      ? target.tagIds.filter((id) => id !== tagId)
+      : [...target.tagIds, tagId];
 
-      const hasTag = target.tagIds.includes(tagId);
-      const nextTagIds = hasTag
-        ? target.tagIds.filter((id) => id !== tagId)
-        : [...target.tagIds, tagId];
+    rawDispatch({
+      type: 'UPDATE_CARD',
+      cardId,
+      patch: { tagIds: nextTagIds },
+    });
 
-      rawDispatch({
-        type: 'UPDATE_CARD',
-        cardId,
-        patch: { tagIds: nextTagIds },
+    if (isBoardFilterActive(boardFilterRef.current)) {
+      setTempExemptIds((prev) => {
+        if (prev.has(cardId)) return prev;
+        const next = new Set(prev);
+        next.add(cardId);
+        return next;
       });
-
-      if (isBoardFilterActive(boardFilter)) {
-        setTempExemptIds((prev) => {
-          if (prev.has(cardId)) return prev;
-          const next = new Set(prev);
-          next.add(cardId);
-          return next;
-        });
-      }
-    },
-    [boardFilter],
-  );
+    }
+  }, []);
 
   const replaceAllDataAuthoritatively = useCallback((nextData: KanbanData) => {
     openedCardViaPushRef.current = false;

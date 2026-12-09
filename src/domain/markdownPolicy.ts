@@ -472,18 +472,18 @@ function scanAndSanitizeHtmlInSegment(
 
 function stripBase64InNonCodeSegment(segment: string): string {
   const withoutMdData = segment
-    // Inline markdown images pointing to data: URIs (supporting nested/escaped brackets in alt text and `<data:...>` destinations)
+    // Inline markdown images pointing to data: URIs (mutually disjoint char classes prevent ReDoS backtracking)
     .replace(
-      /!\[((?:\\.|[^[\]]|\[[^\]]*\])*)\]\(\s*<?data:[^)>]+>?(?:\s+["'][^"']*["'])?\s*\)/gi,
+      /!\[((?:\\.|[^[\]\\\n]|\[[^[\]\\\n]*\])*)\]\(\s*<?data:[^)>\n]+>?(?:\s+["'][^"'\n]*["'])?\s*\)/gi,
       '[$1 (로컬 이미지 직접 삽입 제한 - 외부 URL을 사용해 주세요)]',
     )
     // Non-image markdown links pointing to data: URIs
     .replace(
-      /(?<!!)\[((?:\\.|[^[\]]|\[[^\]]*\])*)\]\(\s*<?data:[^)>]+>?(?:\s+["'][^"']*["'])?\s*\)/gi,
+      /(?<!!)\[((?:\\.|[^[\]\\\n]|\[[^[\]\\\n]*\])*)\]\(\s*<?data:[^)>\n]+>?(?:\s+["'][^"'\n]*["'])?\s*\)/gi,
       '$1',
     )
     // Reference-style markdown link definitions pointing to data: URIs
-    .replace(/^\s*\[[^\]]+\]:\s*<?data:[^\s>]+>?.*$/gim, '');
+    .replace(/^\s*\[[^\]\n]+\]:\s*<?data:[^\s>]+>?.*$/gim, '');
 
   return scanAndSanitizeHtmlInSegment(withoutMdData, 'strip-base64-only');
 }
@@ -501,12 +501,12 @@ function sanitizeMarkdownLinksInSegment(segment: string): string {
   return (
     segment
       .replace(
-        /(!?\[(?:\\.|[^[\]]|\[[^\]]*\])*\])\(\s*<?((?:[^)\s>()]|\([^)]*\))+)>?(?:\s+["'][^"']*["'])?\s*\)/g,
+        /(!?\[(?:\\.|[^[\]\\\n]|\[[^[\]\\\n]*\])*\])\(\s*<?((?:[^)\s>()\n]|\([^)\n]*\))+)>?(?:\s+["'][^"'\n]*["'])?\s*\)/g,
         (full, label: string, dest: string) =>
           isDangerousUriScheme(dest) ? label : full,
       )
       .replace(
-        /^\s*\[[^\]]+\]:\s*<?([^\s>]+)>?.*$/gm,
+        /^\s*\[[^\]\n]+\]:\s*<?([^\s>]+)>?.*$/gm,
         (full, dest: string) => (isDangerousUriScheme(dest) ? '' : full),
       )
   );

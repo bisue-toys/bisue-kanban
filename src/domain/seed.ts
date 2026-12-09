@@ -64,28 +64,68 @@ export function createTutorialPreviewKanbanData(
   nowIso: string = new Date().toISOString(),
   preferredBoardId?: string | null,
 ): KanbanData {
-  const targetBoard =
+  let workingWorkspaces = baseData.workspaces;
+  let workingBoards = baseData.boards;
+  let workingLines = baseData.lines;
+
+  if (workingWorkspaces.length === 0) {
+    workingWorkspaces = [
+      {
+        id: 'ws_tutorial_preview',
+        name: '튜토리얼 워크스페이스',
+        collapsed: false,
+        order: 0,
+        createdAt: nowIso,
+      },
+    ];
+  }
+
+  let targetBoard =
     (preferredBoardId
-      ? baseData.boards.find((b) => b.id === preferredBoardId)
-      : undefined) ?? baseData.boards[0];
+      ? workingBoards.find((b) => b.id === preferredBoardId)
+      : undefined) ?? workingBoards[0];
+
   if (!targetBoard) {
-    return baseData;
+    const fallbackBoard = {
+      id: 'bd_tutorial_preview',
+      workspaceId: workingWorkspaces[0]!.id,
+      name: '튜토리얼 예시 보드',
+      compactView: false,
+      order: 0,
+      createdAt: nowIso,
+    };
+    workingBoards = [...workingBoards, fallbackBoard];
+    targetBoard = fallbackBoard;
+  }
+
+  let boardLines = [...workingLines]
+    .filter((l) => l.boardId === targetBoard.id)
+    .sort((a, b) => a.order - b.order);
+
+  if (boardLines.length === 0) {
+    const synthesizedLines: Line[] = DEFAULT_LINE_TITLES.map((title, idx) => ({
+      id: `ln_tutorial_preview_${idx + 1}`,
+      boardId: targetBoard.id,
+      title,
+      order: idx,
+    }));
+    workingLines = [...workingLines, ...synthesizedLines];
+    boardLines = synthesizedLines;
   }
 
   const hasActiveBoardCards = baseData.cards.some(
     (c) => c.boardId === targetBoard.id && !isCardArchived(c),
   );
-  if (hasActiveBoardCards) {
+  if (
+    hasActiveBoardCards &&
+    workingWorkspaces === baseData.workspaces &&
+    workingBoards === baseData.boards &&
+    workingLines === baseData.lines
+  ) {
     return baseData;
   }
 
-  const boardLines = [...baseData.lines]
-    .filter((l) => l.boardId === targetBoard.id)
-    .sort((a, b) => a.order - b.order);
-  const firstLine = boardLines[0];
-  if (!firstLine) {
-    return baseData;
-  }
+  const firstLine = boardLines[0]!;
 
   const previewUrgentTagId = 'tg_tutorial_preview_urgent';
   const previewPlanTagId = 'tg_tutorial_preview_plan';
@@ -118,9 +158,14 @@ export function createTutorialPreviewKanbanData(
 
   return {
     ...baseData,
+    workspaces: workingWorkspaces,
+    boards: workingBoards,
+    lines: workingLines,
     tags: previewTags,
-    cards: [
-      ...baseData.cards,
+    cards: hasActiveBoardCards
+      ? baseData.cards
+      : [
+          ...baseData.cards,
       {
         id: 'cd_tutorial_preview_sample',
         boardId: targetBoard.id,

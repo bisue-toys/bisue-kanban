@@ -4,12 +4,12 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Archive,
   ArrowRightLeft,
@@ -67,6 +67,20 @@ const supportsToggleEventSource =
 const supportsNativeFocusGroup =
   typeof HTMLElement !== 'undefined' && 'focusGroup' in HTMLElement.prototype;
 
+let sharedBodyCursorAnchor: HTMLSpanElement | null = null;
+
+function getSharedBodyCursorAnchor(): HTMLSpanElement | null {
+  if (typeof document === 'undefined' || !document.body) return null;
+  if (!sharedBodyCursorAnchor || !document.body.contains(sharedBodyCursorAnchor)) {
+    const span = document.createElement('span');
+    span.className = 'kb-menu-anchor';
+    span.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(span);
+    sharedBodyCursorAnchor = span;
+  }
+  return sharedBodyCursorAnchor;
+}
+
 function isPopoverOpen(el: HTMLElement | null): boolean {
   if (!el) return false;
   try {
@@ -97,9 +111,12 @@ function positionFixedFallback(
     supportsToggleEventSource &&
     hasNativeSourceAnchor
   ) {
+    popoverEl.style.removeProperty('position-area');
     return;
   }
 
+  // Override `@supports (position-area: block-end)` rule in Chrome 129-134 when no implicit anchor source exists
+  popoverEl.style.setProperty('position-area', 'none');
   popoverEl.style.position = 'fixed';
   popoverEl.style.margin = '0';
   popoverEl.style.inset = 'auto';
@@ -182,10 +199,10 @@ export const CardContextMenu = forwardRef<
   const moveSubTriggerId = `${baseId}-move-trigger`;
   const moveSubMenuId = `${baseId}-move-menu`;
 
-  const anchorRef = useRef<HTMLSpanElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const rootPopoverRef = useRef<HTMLDivElement | null>(null);
   const rootGroupRef = useRef<HTMLDivElement | null>(null);
+  const rootHasNativeSourceRef = useRef(false);
 
   const tagSubTriggerRef = useRef<HTMLButtonElement | null>(null);
   const tagSubPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -221,7 +238,7 @@ export const CardContextMenu = forwardRef<
     ref,
     () => ({
       openAtPoint(clientX: number, clientY: number, enterFirstItem: boolean) {
-        const anchor = anchorRef.current;
+        const anchor = getSharedBodyCursorAnchor();
         const popover = rootPopoverRef.current as PopoverCapableElement | null;
         if (!anchor || !popover) return;
 
@@ -263,9 +280,9 @@ export const CardContextMenu = forwardRef<
     [],
   );
 
-  // Declarative fallback ARIA roles when native focusgroup is unavailable
-  const fallbackMenuRole = !supportsNativeFocusGroup ? 'menu' : undefined;
-  const fallbackItemRole = !supportsNativeFocusGroup ? 'menuitem' : undefined;
+  // Always attach explicit ARIA menu / menuitem roles (even when `focusgroup` is present) so AT hierarchy stays valid
+  const menuRole = 'menu' as const;
+  const itemRole = 'menuitem' as const;
 
   // Root popover beforetoggle / toggle synchronization
   useEffect(() => {
@@ -280,42 +297,15 @@ export const CardContextMenu = forwardRef<
       }
     };
 
-      const handleToggle = (event: Event) => {
+    const handleToggle = (event: Event) => {
       const te = event as ToggleEvent & { source?: Element | null };
       const open = te.newState === 'open';
+      rootHasNativeSourceRef.current = Boolean(te.source);
       setIsRootOpen(open);
 
-      if (open) {
-        const hasNativeSource = Boolean(te.source);
-        const mode = popover.dataset.source === 'button' ? 'button' : 'cursor';
-        if (mode === 'cursor' && lastPointRef.current) {
-          positionFixedFallback(
-            popover,
-            {
-              left: lastPointRef.current.x,
-              top: lastPointRef.current.y,
-              right: lastPointRef.current.x,
-              bottom: lastPointRef.current.y,
-            },
-            'cursor',
-            hasNativeSource,
-          );
-        } else if (triggerRef.current) {
-          positionFixedFallback(
-            popover,
-            triggerRef.current.getBoundingClientRect(),
-            'button',
-            hasNativeSource,
-          );
-        }
-
-        if (enterOnOpenRef.current) {
-          enterOnOpenRef.current = false;
-          getOwnEnabledMenuItems(rootGroupRef.current)[0]?.focus({
-            preventScroll: true,
-          });
-        }
-      } else {
+      if (!open) {
+        setIsTagSubOpen(false);
+        setIsMoveSubOpen(false);
         enterOnOpenRef.current = false;
         if (hoverPreviewTimerRef.current !== null) {
           window.clearTimeout(hoverPreviewTimerRef.current);
@@ -332,8 +322,45 @@ export const CardContextMenu = forwardRef<
     };
   }, []);
 
-  // Submenu toggle synchronization
+  // Position and focus lazily mounted root menu items synchronously before paint once `isRootOpen` turns true
+  useLayoutEffect(() => {
+    if (!isRootOpen) return;
+    const popover = rootPopoverRef.current;
+    if (!popover) return;
+
+    const mode = popover.dataset.source === 'button' ? 'button' : 'cursor';
+    if (mode === 'cursor' && lastPointRef.current) {
+      positionFixedFallback(
+        popover,
+        {
+          left: lastPointRef.current.x,
+          top: lastPointRef.current.y,
+          right: lastPointRef.current.x,
+          bottom: lastPointRef.current.y,
+        },
+        'cursor',
+        rootHasNativeSourceRef.current,
+      );
+    } else if (triggerRef.current) {
+      positionFixedFallback(
+        popover,
+        triggerRef.current.getBoundingClientRect(),
+        'button',
+        rootHasNativeSourceRef.current,
+      );
+    }
+
+    if (enterOnOpenRef.current) {
+      enterOnOpenRef.current = false;
+      getOwnEnabledMenuItems(rootGroupRef.current)[0]?.focus({
+        preventScroll: true,
+      });
+    }
+  }, [isRootOpen]);
+
+  // Submenu toggle synchronization (re-binds when `isRootOpen` mounts submenu popovers)
   useEffect(() => {
+    if (!isRootOpen) return;
     const tagPop = tagSubPopoverRef.current;
     const movePop = moveSubPopoverRef.current;
 
@@ -371,7 +398,7 @@ export const CardContextMenu = forwardRef<
       tagPop?.removeEventListener('toggle', onTagToggle);
       movePop?.removeEventListener('toggle', onMoveToggle);
     };
-  }, [otherLines.length]);
+  }, [isRootOpen, otherLines.length]);
 
   // Close menus if focus moves completely outside the menu system or if the board scrolls/resizes underneath
   useEffect(() => {
@@ -585,14 +612,6 @@ export const CardContextMenu = forwardRef<
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Zero-size fixed anchor portaled to document.body so ancestor translate/transform on KanbanCard never offsets cursor coordinates */}
-      {typeof document !== 'undefined'
-        ? createPortal(
-            <span ref={anchorRef} className="kb-menu-anchor" />,
-            document.body,
-          )
-        : null}
-
       {/* Always-visible >= 24x24 CSS px menu trigger button immediately preceding its popover */}
       <button
         ref={triggerRef}
@@ -645,188 +664,72 @@ export const CardContextMenu = forwardRef<
         <MoreHorizontal className="h-3.5 w-3.5" />
       </button>
 
-      {/* Root Context Menu Popover (immediately after trigger button -> no implicit aria-details) */}
+      {/* Root Context Menu Popover — menu items & submenu popovers mount lazily only when open (eliminating ~95 hidden DOM nodes per closed card) */}
       <div
         ref={rootPopoverRef}
         id={rootMenuId}
         {...popoverAutoAttr}
         className="kb-menu-popover"
       >
-        <div
-          ref={rootGroupRef}
-          {...focusGroupAttr}
-          role={fallbackMenuRole}
-          aria-labelledby={triggerId}
-          onKeyDown={(e) => handleGroupKeyDown(e, rootGroupRef.current)}
-          className="kb-menu-group"
-        >
-          <button
-            type="button"
-            role={fallbackItemRole}
-            onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
-            onClick={() => {
-              closeAllMenus(false);
-              onOpenDetail(card.id);
-            }}
-          >
-            <Maximize2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span>상세 모달 열기</span>
-          </button>
-
-          <button
-            type="button"
-            role={fallbackItemRole}
-            onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
-            onClick={() => {
-              closeAllMenus(false);
-              onStartInlineRename();
-            }}
-          >
-            <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span>제목 빠른 수정</span>
-          </button>
-
-          <button
-            type="button"
-            role={fallbackItemRole}
-            onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
-            onClick={() => {
-              closeAllMenus(true);
-              onDuplicateCard(card.id);
-            }}
-          >
-            <Copy className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-            <span>카드 복제</span>
-          </button>
-
-          <hr aria-hidden="true" />
-
-          {/* Submenu 1: Quick Tag Checkboxes */}
-          <button
-            ref={tagSubTriggerRef}
-            id={tagSubTriggerId}
-            type="button"
-            role={fallbackItemRole}
-            aria-haspopup="menu"
-            aria-expanded={isTagSubOpen}
-            onPointerMove={(e) => {
-              const hit = document.elementFromPoint(e.clientX, e.clientY);
-              if (!hit || !e.currentTarget.contains(hit)) return;
-              e.currentTarget.focus({ preventScroll: true });
-              if (hoverPreviewTimerRef.current !== null) {
-                window.clearTimeout(hoverPreviewTimerRef.current);
-              }
-              hoverPreviewTimerRef.current = window.setTimeout(() => {
-                previewSubmenu('tags', false);
-              }, 110);
-            }}
-            onPointerLeave={(e) =>
-              startSafeTriangleBridge(tagSubPopoverRef.current, e)
-            }
-            onKeyDown={(e) => {
-              if (
-                e.key === 'ArrowRight' ||
-                e.key === 'Enter' ||
-                e.key === ' '
-              ) {
-                e.preventDefault();
-                e.stopPropagation();
-                previewSubmenu('tags', true);
-              }
-            }}
-            onClick={(e) => {
-              previewSubmenu('tags', e.detail === 0);
-            }}
-          >
-            <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span>태그 빠른 변경</span>
-            <span className="kb-menu-hint" aria-hidden="true">
-              ›
-            </span>
-          </button>
-
-          <div
-            ref={tagSubPopoverRef}
-            id={tagSubMenuId}
-            {...popoverAutoAttr}
-            className="kb-menu-popover kb-submenu-popover"
-          >
+        {isRootOpen ? (
+          <>
             <div
-              ref={tagSubGroupRef}
+              ref={rootGroupRef}
               {...focusGroupAttr}
-              role={fallbackMenuRole}
-              aria-labelledby={tagSubTriggerId}
-              onKeyDown={(e) =>
-                handleGroupKeyDown(e, tagSubGroupRef.current, {
-                  popover: tagSubPopoverRef.current,
-                  parentTrigger: tagSubTriggerRef.current,
-                })
-              }
-              className="kb-menu-group max-h-64 overflow-y-auto"
+              role={menuRole}
+              aria-labelledby={triggerId}
+              onKeyDown={(e) => handleGroupKeyDown(e, rootGroupRef.current)}
+              className="kb-menu-group"
             >
-              {availableTags.map((tag) => {
-                const checked = attachedTagSet.has(tag.id);
-                return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={checked}
-                    onPointerMove={(e) => handlePlainItemPointerMove(e, false)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handledCheckboxKeyRef.current = true;
-                        onToggleCardTag(card.id, tag.id);
-                        closeAllMenus(true);
-                      } else if (e.key === ' ') {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handledCheckboxKeyRef.current = true;
-                        onToggleCardTag(card.id, tag.id);
-                      }
-                    }}
-                    onClick={() => {
-                      if (handledCheckboxKeyRef.current) {
-                        handledCheckboxKeyRef.current = false;
-                        return;
-                      }
-                      onToggleCardTag(card.id, tag.id);
-                    }}
-                  >
-                    <TagBadge tag={tag} showDot />
-                  </button>
-                );
-              })}
-
-              {availableTags.length > 0 ? <hr aria-hidden="true" /> : null}
-
               <button
                 type="button"
-                role={fallbackItemRole}
-                onPointerMove={(e) => handlePlainItemPointerMove(e, false)}
+                role={itemRole}
+                onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
                 onClick={() => {
                   closeAllMenus(false);
-                  onOpenTagManagement();
+                  onOpenDetail(card.id);
                 }}
               >
-                <TagIcon className="h-3.25 w-3.25 shrink-0 text-indigo-500" />
-                <span className="text-indigo-600">태그 관리 화면 열기 →</span>
+                <Maximize2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>상세 모달 열기</span>
               </button>
-            </div>
-          </div>
 
-          {/* Submenu 2: Quick Move to Another Line */}
-          {otherLines.length > 0 ? (
-            <>
               <button
-                ref={moveSubTriggerRef}
-                id={moveSubTriggerId}
                 type="button"
-                role={fallbackItemRole}
+                role={itemRole}
+                onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
+                onClick={() => {
+                  closeAllMenus(false);
+                  onStartInlineRename();
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>제목 빠른 수정</span>
+              </button>
+
+              <button
+                type="button"
+                role={itemRole}
+                onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
+                onClick={() => {
+                  closeAllMenus(true);
+                  onDuplicateCard(card.id);
+                }}
+              >
+                <Copy className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                <span>카드 복제</span>
+              </button>
+
+              <hr aria-hidden="true" />
+
+              {/* Submenu 1 Trigger: Quick Tag Checkboxes */}
+              <button
+                ref={tagSubTriggerRef}
+                id={tagSubTriggerId}
+                type="button"
+                role={itemRole}
                 aria-haspopup="menu"
-                aria-expanded={isMoveSubOpen}
+                aria-expanded={isTagSubOpen}
                 onPointerMove={(e) => {
                   const hit = document.elementFromPoint(e.clientX, e.clientY);
                   if (!hit || !e.currentTarget.contains(hit)) return;
@@ -835,11 +738,11 @@ export const CardContextMenu = forwardRef<
                     window.clearTimeout(hoverPreviewTimerRef.current);
                   }
                   hoverPreviewTimerRef.current = window.setTimeout(() => {
-                    previewSubmenu('move', false);
+                    previewSubmenu('tags', false);
                   }, 110);
                 }}
                 onPointerLeave={(e) =>
-                  startSafeTriangleBridge(moveSubPopoverRef.current, e)
+                  startSafeTriangleBridge(tagSubPopoverRef.current, e)
                 }
                 onKeyDown={(e) => {
                   if (
@@ -849,20 +752,173 @@ export const CardContextMenu = forwardRef<
                   ) {
                     e.preventDefault();
                     e.stopPropagation();
-                    previewSubmenu('move', true);
+                    previewSubmenu('tags', true);
                   }
                 }}
                 onClick={(e) => {
-                  previewSubmenu('move', e.detail === 0);
+                  previewSubmenu('tags', e.detail === 0);
                 }}
               >
-                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <span>다른 라인으로 이동</span>
+                <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>태그 빠른 변경</span>
                 <span className="kb-menu-hint" aria-hidden="true">
                   ›
                 </span>
               </button>
 
+              {/* Submenu 2 Trigger: Quick Move to Another Line */}
+              {otherLines.length > 0 ? (
+                <button
+                  ref={moveSubTriggerRef}
+                  id={moveSubTriggerId}
+                  type="button"
+                  role={itemRole}
+                  aria-haspopup="menu"
+                  aria-expanded={isMoveSubOpen}
+                  onPointerMove={(e) => {
+                    const hit = document.elementFromPoint(e.clientX, e.clientY);
+                    if (!hit || !e.currentTarget.contains(hit)) return;
+                    e.currentTarget.focus({ preventScroll: true });
+                    if (hoverPreviewTimerRef.current !== null) {
+                      window.clearTimeout(hoverPreviewTimerRef.current);
+                    }
+                    hoverPreviewTimerRef.current = window.setTimeout(() => {
+                      previewSubmenu('move', false);
+                    }, 110);
+                  }}
+                  onPointerLeave={(e) =>
+                    startSafeTriangleBridge(moveSubPopoverRef.current, e)
+                  }
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === 'ArrowRight' ||
+                      e.key === 'Enter' ||
+                      e.key === ' '
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      previewSubmenu('move', true);
+                    }
+                  }}
+                  onClick={(e) => {
+                    previewSubmenu('move', e.detail === 0);
+                  }}
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <span>다른 라인으로 이동</span>
+                  <span className="kb-menu-hint" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              ) : null}
+
+              <hr aria-hidden="true" />
+
+              <button
+                type="button"
+                role={itemRole}
+                onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
+                onClick={() => {
+                  closeAllMenus(false);
+                  onArchiveCard(card.id);
+                }}
+              >
+                <Archive className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                <span>보관함으로 이동</span>
+              </button>
+
+              <button
+                type="button"
+                role={itemRole}
+                className="kb-menu-danger"
+                onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
+                onClick={() => {
+                  closeAllMenus(false);
+                  onRequestDeleteCard(card);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                <span>카드 삭제</span>
+              </button>
+            </div>
+
+            {/* Submenu popovers are siblings of `<div role="menu">` inside `rootPopoverRef` so HTML Popover API
+                nested auto-stacking works in every engine while WAI-ARIA `role="menu"` ownership stays 100% valid */}
+            <div
+              ref={tagSubPopoverRef}
+              id={tagSubMenuId}
+              {...popoverAutoAttr}
+              className="kb-menu-popover kb-submenu-popover"
+            >
+              <div
+                ref={tagSubGroupRef}
+                {...focusGroupAttr}
+                role={menuRole}
+                aria-labelledby={tagSubTriggerId}
+                onKeyDown={(e) =>
+                  handleGroupKeyDown(e, tagSubGroupRef.current, {
+                    popover: tagSubPopoverRef.current,
+                    parentTrigger: tagSubTriggerRef.current,
+                  })
+                }
+                className="kb-menu-group max-h-64 overflow-y-auto"
+              >
+                {availableTags.map((tag) => {
+                  const checked = attachedTagSet.has(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={checked}
+                      onPointerMove={(e) =>
+                        handlePlainItemPointerMove(e, false)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handledCheckboxKeyRef.current = true;
+                          onToggleCardTag(card.id, tag.id);
+                          closeAllMenus(true);
+                        } else if (e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handledCheckboxKeyRef.current = true;
+                          onToggleCardTag(card.id, tag.id);
+                        }
+                      }}
+                      onClick={() => {
+                        if (handledCheckboxKeyRef.current) {
+                          handledCheckboxKeyRef.current = false;
+                          return;
+                        }
+                        onToggleCardTag(card.id, tag.id);
+                      }}
+                    >
+                      <TagBadge tag={tag} showDot />
+                    </button>
+                  );
+                })}
+
+                {availableTags.length > 0 ? <hr aria-hidden="true" /> : null}
+
+                <button
+                  type="button"
+                  role={itemRole}
+                  onPointerMove={(e) => handlePlainItemPointerMove(e, false)}
+                  onClick={() => {
+                    closeAllMenus(false);
+                    onOpenTagManagement();
+                  }}
+                >
+                  <TagIcon className="h-3.25 w-3.25 shrink-0 text-indigo-500" />
+                  <span className="text-indigo-600">태그 관리 화면 열기 →</span>
+                </button>
+              </div>
+            </div>
+
+            {otherLines.length > 0 ? (
               <div
                 ref={moveSubPopoverRef}
                 id={moveSubMenuId}
@@ -872,7 +928,7 @@ export const CardContextMenu = forwardRef<
                 <div
                   ref={moveSubGroupRef}
                   {...focusGroupAttr}
-                  role={fallbackMenuRole}
+                  role={menuRole}
                   aria-labelledby={moveSubTriggerId}
                   onKeyDown={(e) =>
                     handleGroupKeyDown(e, moveSubGroupRef.current, {
@@ -886,7 +942,7 @@ export const CardContextMenu = forwardRef<
                     <button
                       key={targetLine.id}
                       type="button"
-                      role={fallbackItemRole}
+                      role={itemRole}
                       onPointerMove={(e) =>
                         handlePlainItemPointerMove(e, false)
                       }
@@ -901,38 +957,9 @@ export const CardContextMenu = forwardRef<
                   ))}
                 </div>
               </div>
-            </>
-          ) : null}
-
-          <hr aria-hidden="true" />
-
-          <button
-            type="button"
-            role={fallbackItemRole}
-            onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
-            onClick={() => {
-              closeAllMenus(false);
-              onArchiveCard(card.id);
-            }}
-          >
-            <Archive className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-            <span>보관함으로 이동</span>
-          </button>
-
-          <button
-            type="button"
-            role={fallbackItemRole}
-            className="kb-menu-danger"
-            onPointerMove={(e) => handlePlainItemPointerMove(e, true)}
-            onClick={() => {
-              closeAllMenus(false);
-              onRequestDeleteCard(card);
-            }}
-          >
-            <Trash2 className="h-3.5 w-3.5 shrink-0" />
-            <span>카드 삭제</span>
-          </button>
-        </div>
+            ) : null}
+          </>
+        ) : null}
       </div>
     </div>
   );

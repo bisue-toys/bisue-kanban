@@ -5,9 +5,9 @@ import tailwindcss from '@tailwindcss/vite';
 
 function normalizeBasePath(rawBase: string | undefined): string {
   if (!rawBase) return '/';
-  const trimmed = rawBase.trim();
-  if (!trimmed || trimmed === '/') return '/';
-  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  const collapsed = rawBase.trim().replace(/\/+/g, '/');
+  if (!collapsed || collapsed === '/') return '/';
+  const withLeading = collapsed.startsWith('/') ? collapsed : `/${collapsed}`;
   return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
 }
 

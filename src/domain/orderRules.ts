@@ -186,3 +186,50 @@ export function applyCardDragOverTarget(
   }
   return moveOrReorderCard(cards, activeCardId, overTarget.entityId);
 }
+
+export interface DragRectLike {
+  readonly top: number;
+  readonly height: number;
+}
+
+export function computeCardDragInsertAfter(
+  active: {
+    readonly rect: {
+      readonly current: { readonly translated: DragRectLike | null };
+    };
+  },
+  over: { readonly rect: DragRectLike },
+  overParsed: { readonly kind: 'line' | 'card'; readonly entityId: string },
+  currentCards: readonly Card[],
+  activeCardId: string,
+  isKeyboardDrag = false,
+): boolean {
+  if (isKeyboardDrag && overParsed.kind === 'card') {
+    const activeCard = currentCards.find((c) => c.id === activeCardId);
+    const overCard = currentCards.find((c) => c.id === overParsed.entityId);
+    if (activeCard && overCard && activeCard.lineId === overCard.lineId) {
+      return activeCard.order < overCard.order;
+    }
+    return false;
+  }
+
+  const translated = active.rect.current.translated;
+  if (!translated) return false;
+  const activeCenterY = translated.top + translated.height / 2;
+
+  if (overParsed.kind === 'line') {
+    const headerThreshold = Math.min(84, over.rect.height * 0.35);
+    return activeCenterY > over.rect.top + headerThreshold;
+  }
+
+  const overCenterY = over.rect.top + over.rect.height / 2;
+  if (Math.abs(activeCenterY - overCenterY) <= 2) {
+    const activeCard = currentCards.find((c) => c.id === activeCardId);
+    const overCard = currentCards.find((c) => c.id === overParsed.entityId);
+    if (activeCard && overCard && activeCard.lineId === overCard.lineId) {
+      return activeCard.order < overCard.order;
+    }
+  }
+
+  return activeCenterY > overCenterY;
+}

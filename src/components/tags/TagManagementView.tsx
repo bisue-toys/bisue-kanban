@@ -1,4 +1,11 @@
-import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from 'react';
 import {
   ArrowLeft,
   Check,
@@ -20,6 +27,21 @@ import { focusFallbackAfterRemoval } from '../../infrastructure/focusUtils';
 import { useKanban } from '../../state/useKanban';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TagBadge } from '../ui/TagBadge';
+
+const PRESET_COLOR_LABELS: Readonly<Record<string, string>> = {
+  '#2563EB': '파란색 (#2563EB)',
+  '#EF4444': '빨간색 (#EF4444)',
+  '#16A34A': '초록색 (#16A34A)',
+  '#EA580C': '주황색 (#EA580C)',
+  '#7C3AED': '보라색 (#7C3AED)',
+  '#0D9488': '청록색 (#0D9488)',
+  '#CA8A04': '노란색 (#CA8A04)',
+  '#475569': '슬레이트 회색 (#475569)',
+};
+
+function describePresetHexColor(hex: string): string {
+  return PRESET_COLOR_LABELS[hex.toUpperCase()] ?? hex;
+}
 
 type CreationScopeMode = 'global' | 'workspace' | 'board';
 
@@ -75,6 +97,20 @@ export function TagManagementView() {
   );
   const [deletingTag, setDeletingTag] = useState<Tag | null>(null);
 
+  const lastSyncedActiveBoardIdRef = useRef<string | undefined>(activeBoard?.id);
+
+  useEffect(() => {
+    if (activeBoard && activeBoard.id !== lastSyncedActiveBoardIdRef.current) {
+      lastSyncedActiveBoardIdRef.current = activeBoard.id;
+      setSelectedWsId(activeBoard.workspaceId);
+      setSelectedBoardId(activeBoard.id);
+      setInspectWsId(activeBoard.workspaceId);
+      setInspectBoardId(activeBoard.id);
+    } else if (!activeBoard) {
+      lastSyncedActiveBoardIdRef.current = undefined;
+    }
+  }, [activeBoard]);
+
   const resolvedCreateWsId = orderedWorkspaces.some(
     (ws) => ws.id === selectedWsId,
   )
@@ -82,7 +118,9 @@ export function TagManagementView() {
     : orderedWorkspaces[0]?.id ?? '';
 
   const resolvedCreateBoard =
-    orderedBoards.find((b) => b.id === selectedBoardId) ??
+    orderedBoards.find(
+      (b) => b.id === selectedBoardId && b.workspaceId === resolvedCreateWsId,
+    ) ??
     orderedBoards.find((b) => b.workspaceId === resolvedCreateWsId) ??
     orderedBoards[0] ??
     null;
@@ -94,9 +132,10 @@ export function TagManagementView() {
     : orderedWorkspaces[0]?.id ?? '';
 
   const resolvedInspectBoard =
-    orderedBoards.find((b) => b.id === inspectBoardId) ??
+    orderedBoards.find(
+      (b) => b.id === inspectBoardId && b.workspaceId === resolvedInspectWsId,
+    ) ??
     orderedBoards.find((b) => b.workspaceId === resolvedInspectWsId) ??
-    orderedBoards[0] ??
     null;
 
   const resolveCreationScope = (): TagScope | null => {
@@ -380,7 +419,7 @@ export function TagManagementView() {
                       backgroundColor: hex,
                       color: checkColor,
                     }}
-                    aria-label={`색상 ${hex}`}
+                    aria-label={`색상 ${describePresetHexColor(hex)}`}
                     className={`inline-flex h-6 w-6 items-center justify-center rounded-full ${
                       isSelected ? 'ring-2 ring-indigo-600 ring-offset-1' : ''
                     }`}
@@ -587,9 +626,10 @@ export function TagManagementView() {
                     <button
                       key={hex}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => setNewTagColor(hex)}
                       style={swatchStyle}
-                      aria-label={`프리셋 색상 ${hex}`}
+                      aria-label={`프리셋 색상 ${describePresetHexColor(hex)}`}
                       className={`dynamic-swatch-fg flex h-6 w-6 items-center justify-center rounded-full transition-transform ${
                         selected
                           ? 'scale-110 ring-2 ring-indigo-600 ring-offset-2'
@@ -715,9 +755,7 @@ export function TagManagementView() {
                   const firstBd = orderedBoards.find(
                     (b) => b.workspaceId === wsId,
                   );
-                  if (firstBd) {
-                    setInspectBoardId(firstBd.id);
-                  }
+                  setInspectBoardId(firstBd?.id ?? '');
                 }}
                 disabled={orderedWorkspaces.length === 0}
                 className="mt-2.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"

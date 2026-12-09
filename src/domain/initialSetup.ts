@@ -203,15 +203,34 @@ export function resetInitialSetupCompletion(
 export function isPristineInitialWorkspace(data: {
   readonly workspaces: readonly unknown[];
   readonly boards: readonly unknown[];
+  readonly lines?: readonly { readonly title: string; readonly order: number }[];
   readonly cards: readonly unknown[];
   readonly tags: readonly unknown[];
 }): boolean {
-  return (
-    data.workspaces.length === 1 &&
-    data.boards.length === 1 &&
-    data.cards.length === 0 &&
-    data.tags.length === 0
-  );
+  if (
+    data.workspaces.length !== 1 ||
+    data.boards.length !== 1 ||
+    data.cards.length !== 0 ||
+    data.tags.length !== 0
+  ) {
+    return false;
+  }
+
+  if (data.lines !== undefined) {
+    if (data.lines.length !== 3) return false;
+    const sortedTitles = [...data.lines]
+      .sort((a, b) => a.order - b.order)
+      .map((l) => l.title);
+    if (
+      sortedTitles[0] !== '할일' ||
+      sortedTitles[1] !== '진행중' ||
+      sortedTitles[2] !== '완료'
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 /**
