@@ -5,11 +5,14 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { KanbanCard } from './components/board/KanbanCard';
+import { WysiwygMarkdownEditor } from './components/card-modal/WysiwygMarkdownEditor';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
+import { ModalDialog } from './components/ui/ModalDialog';
 import type { Card, Tag } from './domain/types';
 import {
   __resetIndexedDbRepositoryForTests,
   __setIndexedDbWriteFailureForTests,
+  loadKanbanSnapshot,
 } from './infrastructure/indexedDbRepository';
 
 // Enable React 19 act() environment flag and shim native <dialog> modal methods missing in jsdom
@@ -320,5 +323,312 @@ describe('App & KanbanCard UI integration tests', () => {
 
     expect(confirmCalls).toBe(1);
     expect(cancelCalls).toBe(0);
+  });
+
+  it('preserves unsaved local overlay edits across concurrent multi-tab BroadcastChannel sync instead of overwriting them on disk', async () => {
+    localStorage.setItem('bisue-kanban:v1:tutorial-completed', '1');
+    localStorage.setItem('bisue-kanban:v1:initial-setup-completed', '1');
+
+    const containerB = document.createElement('div');
+    document.body.appendChild(containerB);
+    const rootB = createRoot(containerB);
+
+    const createCardInline = async (host: HTMLElement, title: string) => {
+      const addBtn = host.querySelector<HTMLButtonElement>(
+        '[data-tour="line-add-card"]',
+      );
+      expect(addBtn).not.toBeNull();
+      await act(async () => {
+        addBtn?.click();
+      });
+      const input = host.querySelector<HTMLInputElement>(
+        'input[placeholder="새 카드 제목을 입력하세요..."]',
+      );
+      expect(input).not.toBeNull();
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setter?.call(input, title);
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+        input?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+    };
+
+    try {
+      // Tab A opens first and seeds S0 into IndexedDB
+      await act(async () => {
+        root.render(<App />);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+
+      // Tab B opens on the same origin and hydrates S0 from IndexedDB
+      await act(async () => {
+        rootB.render(<App />);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+
+      // Simulate Tab B creating an unsaved local card while IndexedDB write fails transiently
+      __setIndexedDbWriteFailureForTests(true);
+      await createCardInline(containerB, '탭 B 미저장 로컬 카드');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      // Restore IndexedDB and let Tab A create & save a card, broadcasting DATA_SAVED to Tab B
+      __setIndexedDbWriteFailureForTests(false);
+      await createCardInline(container, '탭 A 원격 저장 카드');
+
+      // Step 1: Let Tab A's BroadcastChannel reach Tab B and commit Tab B's merged state
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 80));
+      });
+      // Step 2: Let Tab B's persistence effect write merged state to IndexedDB and broadcast back to Tab A
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 80));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60));
+      });
+
+      // Both tabs AND IndexedDB must retain BOTH Tab A's card and Tab B's unsaved overlay card
+      expect(containerB.textContent).toContain('탭 A 원격 저장 카드');
+      expect(containerB.textContent).toContain('탭 B 미저장 로컬 카드');
+      expect(container.textContent).toContain('탭 B 미저장 로컬 카드');
+
+      const persisted = await loadKanbanSnapshot();
+      const persistedTitles = persisted?.cards.map((c) => c.title) ?? [];
+      expect(persistedTitles).toContain('탭 A 원격 저장 카드');
+      expect(persistedTitles).toContain('탭 B 미저장 로컬 카드');
+    } finally {
+      await act(async () => {
+        rootB.unmount();
+      });
+      containerB.remove();
+    }
+  });
+
+  it('keeps filter popovers open on null relatedTarget blur and protects CardDetailModal range dates during partial year typing', async () => {
+    localStorage.setItem('bisue-kanban:v1:tutorial-completed', '1');
+    localStorage.setItem('bisue-kanban:v1:initial-setup-completed', '1');
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    // 1. Open Schedule filter -> '특정 기간' -> dispatch blur with relatedTarget=null on date input
+    const scheduleFilterBtn = Array.from(
+      container.querySelectorAll('button'),
+    ).find((b) => b.textContent?.includes('목표 일정:'));
+    expect(scheduleFilterBtn).toBeDefined();
+    await act(async () => {
+      scheduleFilterBtn?.click();
+    });
+
+    const customRangeBtn = Array.from(
+      container.querySelectorAll('button'),
+    ).find((b) => b.textContent?.trim() === '특정 기간');
+    await act(async () => {
+      customRangeBtn?.click();
+    });
+
+    const filterStartInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="조회 시작일"]',
+    );
+    expect(filterStartInput).not.toBeNull();
+
+    await act(async () => {
+      filterStartInput?.dispatchEvent(
+        new FocusEvent('focusout', { bubbles: true, relatedTarget: null }),
+      );
+    });
+    // Popover must remain open when browser calendar picker blurs with relatedTarget=null
+    expect(
+      container.querySelector('input[aria-label="조회 시작일"]'),
+    ).not.toBeNull();
+
+    // Close via outside pointerdown
+    await act(async () => {
+      document.body.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(
+      container.querySelector('input[aria-label="조회 시작일"]'),
+    ).toBeNull();
+
+    // 2. Create a card, open CardDetailModal, switch to '날짜 구간', and type partial year '0002-12-09' then '2027-12-09'
+    const addBtn = container.querySelector<HTMLButtonElement>(
+      '[data-tour="line-add-card"]',
+    );
+    await act(async () => {
+      addBtn?.click();
+    });
+    const inlineInput = container.querySelector<HTMLInputElement>(
+      'input[placeholder="새 카드 제목을 입력하세요..."]',
+    );
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    await act(async () => {
+      inputSetter?.call(inlineInput, '일정 구간 테스트 카드');
+      inlineInput?.dispatchEvent(new Event('input', { bubbles: true }));
+      inlineInput?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+    });
+
+    const cardBody = container.querySelector<HTMLElement>(
+      '[data-card-body="true"]',
+    );
+    await act(async () => {
+      cardBody?.click();
+      await import('./components/card-modal/WysiwygMarkdownEditor');
+    });
+
+    const rangeModeBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '날짜 구간',
+    );
+    await act(async () => {
+      rangeModeBtn?.click();
+    });
+
+    const startInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="목표 시작일"]',
+    );
+    const endInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="목표 종료일"]',
+    );
+    expect(startInput).not.toBeNull();
+    expect(endInput).not.toBeNull();
+    const initialStartValue = startInput!.value;
+    expect(initialStartValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    // First keystroke of typing '2027' emits '0002-12-09' -> startDate MUST NOT collapse to '0002-12-09'
+    await act(async () => {
+      endInput?.focus();
+      inputSetter?.call(endInput, '0002-12-09');
+      endInput?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(startInput!.value).toBe(initialStartValue);
+
+    await act(async () => {
+      inputSetter?.call(endInput, '2028-12-31');
+      endInput?.dispatchEvent(new Event('input', { bubbles: true }));
+      endInput?.blur();
+    });
+    expect(startInput!.value).toBe(initialStartValue);
+    expect(endInput!.value).toBe('2028-12-31');
+  });
+
+  it('cancels in-flight ModalDialog close on rapid reopen and validates WysiwygMarkdownEditor link/image URLs', async () => {
+    await act(async () => {
+      root.render(
+        <ModalDialog open={true} onClose={() => undefined} ariaLabel="레이스 검증">
+          <div>모달 내용</div>
+        </ModalDialog>,
+      );
+    });
+    const dialog = container.querySelector('dialog');
+    expect(dialog?.hasAttribute('open')).toBe(true);
+
+    // Mock an ongoing 120ms exit animation while toggling open -> false -> true rapidly
+    if (dialog) {
+      dialog.getAnimations = () =>
+        [
+          {
+            finished: new Promise((r) => setTimeout(r, 120)),
+          } as unknown as Animation,
+        ];
+    }
+
+    await act(async () => {
+      root.render(
+        <ModalDialog open={false} onClose={() => undefined} ariaLabel="레이스 검증">
+          <div>모달 내용</div>
+        </ModalDialog>,
+      );
+    });
+    await act(async () => {
+      root.render(
+        <ModalDialog open={true} onClose={() => undefined} ariaLabel="레이스 검증">
+          <div>재오픈된 모달 내용</div>
+        </ModalDialog>,
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 160));
+    });
+    expect(dialog?.hasAttribute('open')).toBe(true);
+
+    // Mount WysiwygMarkdownEditor directly and verify localhost links pass while file:// images are blocked
+    const emittedMarkdown: string[] = [];
+    await act(async () => {
+      root.render(
+        <WysiwygMarkdownEditor
+          cardId="cd_editor_test"
+          markdown="초기 본문"
+          onChangeMarkdown={(md) => {
+            emittedMarkdown.push(md);
+          }}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const imageBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="외부 이미지 삽입"]',
+    );
+    expect(imageBtn).not.toBeNull();
+    await act(async () => {
+      imageBtn?.click();
+    });
+
+    const imgUrlInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="외부 이미지 URL"]',
+    );
+    expect(imgUrlInput).not.toBeNull();
+    const inputSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+
+    await act(async () => {
+      inputSetter?.call(imgUrlInput, 'file:///C:/secret.png');
+      imgUrlInput?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const insertBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '삽입',
+    );
+    await act(async () => {
+      insertBtn?.click();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'http:// 또는 https://',
+    );
+
+    // Valid external image URL inserts cleanly and emits Markdown
+    await act(async () => {
+      inputSetter?.call(imgUrlInput, 'https://example.com/arch.png');
+      imgUrlInput?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      insertBtn?.click();
+      await new Promise((r) => setTimeout(r, 180));
+    });
+    expect(emittedMarkdown.some((m) => m.includes('https://example.com/arch.png'))).toBe(
+      true,
+    );
   });
 });

@@ -207,7 +207,7 @@ describe('snapshotMerge & multi-tab / IndexedDB persistence resilience', () => {
     expect(result.errorMessage).toContain('JSON 내보내기');
   });
 
-  it('delivers typed tab sync events (FILE_SYNC_UNLINKED, SITE_RESET, DATA_SAVED) across sibling controllers', async () => {
+  it('delivers typed tab sync events (FILE_SYNC_LINKED, FILE_SYNC_UNLINKED, SITE_RESET, DATA_SAVED) across sibling controllers', async () => {
     const receivedByB: TabSyncEventType[] = [];
     const tabA = createTabSyncController(() => undefined);
     const tabB = createTabSyncController((type) => {
@@ -215,12 +215,14 @@ describe('snapshotMerge & multi-tab / IndexedDB persistence resilience', () => {
     });
 
     try {
+      tabA.notifyFileSyncLinked();
       tabA.notifyFileSyncUnlinked();
       tabA.notifySiteReset();
       tabA.notifyDataSaved();
 
       await new Promise((resolve) => setTimeout(resolve, 40));
       expect(receivedByB).toEqual([
+        'FILE_SYNC_LINKED',
         'FILE_SYNC_UNLINKED',
         'SITE_RESET',
         'DATA_SAVED',
@@ -229,5 +231,54 @@ describe('snapshotMerge & multi-tab / IndexedDB persistence resilience', () => {
       tabA.dispose();
       tabB.dispose();
     }
+  });
+
+  it('preserves sibling-tab committed cards when back-to-back local writes queue during an in-flight IndexedDB merge', async () => {
+    const s0 = createSampleKanbanData('2026-12-09T00:00:00Z');
+    const boardId = s0.boards[0]!.id;
+    const lineId = s0.lines[0]!.id;
+
+    await saveKanbanSnapshot(s0, { forceOverwrite: true });
+
+    // Sibling Tab B commits Card B to IndexedDB before Tab A receives any broadcast
+    const diskWithTabB = kanbanReducer(s0, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_from_tab_b',
+      boardId,
+      lineId,
+      title: '탭 B 선저장 카드',
+    });
+    await saveKanbanSnapshot(diskWithTabB, { baseSnapshot: s0 });
+
+    // Tab A rapidly dispatches two sequential edits (S1 then S2) both still holding `baseSnapshot: s0`
+    const tabAS1 = kanbanReducer(s0, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_tab_a_edit_1',
+      boardId,
+      lineId,
+      title: '탭 A 연속 편집 1',
+    });
+    const tabAS2 = kanbanReducer(tabAS1, {
+      type: 'ADD_CARD_AT_TOP',
+      id: 'cd_tab_a_edit_2',
+      boardId,
+      lineId,
+      title: '탭 A 연속 편집 2',
+    });
+
+    const p1 = saveKanbanSnapshot(tabAS1, { baseSnapshot: s0 });
+    const p2 = saveKanbanSnapshot(tabAS2, { baseSnapshot: s0 });
+    const [, finalRes] = await Promise.all([p1, p2]);
+
+    expect(finalRes.ok).toBe(true);
+    if (finalRes.ok) {
+      expect(finalRes.mergedWithDisk).toBe(true);
+    }
+
+    const diskAfter = await loadKanbanSnapshot();
+    const cardIds = new Set(diskAfter?.cards.map((c) => c.id) ?? []);
+    expect(cardIds.has('cd_from_tab_b')).toBe(true);
+    expect(cardIds.has('cd_tab_a_edit_1')).toBe(true);
+    expect(cardIds.has('cd_tab_a_edit_2')).toBe(true);
   });
 });

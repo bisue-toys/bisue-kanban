@@ -88,9 +88,16 @@ describe('backupSchema security & referential integrity', () => {
                 '<script>const onClick = 1;</script>',
                 '```',
                 '<script>alert("xss")</script>',
+                '<a href="javascript:alert(3)">우회 링크</a>',
+                '<a href="&#106;avascript:alert(4)">엔티티 우회</a>',
+                '<img/src=x/onerror=alert(5)>',
+                '<img src=x onerror="alert(1>0)">',
+                '<iframe src="javascript:alert(6)" title="a>b"></iframe>',
                 '<img src=" data:image/png;base64,AAAA" onerror="alert(1)" />',
                 '![앵글](<data:image/png;base64,BBBB>)',
                 '[악성](javascript:alert(2))',
+                '<https://example.com/docs?only=true>',
+                '수식 비교: a < b && c > d',
                 '![외부](https://example.com/clean.png)',
               ].join('\n'),
             }
@@ -105,10 +112,18 @@ describe('backupSchema security & referential integrity', () => {
       expect(md).toContain('정상 본문: one = 1, only = true');
       expect(md).toContain('[조회 링크](https://example.com/api?only=true)');
       expect(md).toContain('<script>const onClick = 1;</script>');
+      expect(md).toContain('<https://example.com/docs?only=true>');
+      expect(md).toContain('수식 비교: a < b && c > d');
+      expect(md).toContain('<a>우회 링크</a>');
+      expect(md).toContain('<a>엔티티 우회</a>');
       expect(md).toContain('![외부](https://example.com/clean.png)');
       expect(md).not.toContain('alert("xss")');
+      expect(md).not.toContain('alert(1>0)');
+      expect(md).not.toContain('alert(5)');
+      expect(md).not.toContain('<iframe');
       expect(md).not.toContain('onerror');
       expect(md).not.toContain('javascript:');
+      expect(md).not.toContain('&#106;avascript');
       expect(md).not.toContain('data:image');
     }
   });

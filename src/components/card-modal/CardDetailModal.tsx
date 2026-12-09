@@ -35,6 +35,12 @@ import { ModalDialog } from '../ui/ModalDialog';
 import { TagBadge } from '../ui/TagBadge';
 import { ChecklistGroupList } from './ChecklistGroupList';
 
+function isCompleteFourDigitYearIsoDate(iso: string): boolean {
+  if (!isValidIsoDate(iso)) return false;
+  const year = Number(iso.slice(0, 4));
+  return Number.isFinite(year) && year >= 1900;
+}
+
 const LazyWysiwygMarkdownEditor = lazy(() =>
   import('./WysiwygMarkdownEditor').then((m) => ({
     default: m.WysiwygMarkdownEditor,
@@ -87,12 +93,17 @@ export function CardDetailModal() {
   );
 
   const [titleDraft, setTitleDraft] = useState('');
+  const [singleDateDraft, setSingleDateDraft] = useState('');
+  const [rangeStartDraft, setRangeStartDraft] = useState('');
+  const [rangeEndDraft, setRangeEndDraft] = useState('');
   const [tagDropdownOpen, setTagDropdownOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [, setClosedCleanupTick] = useState(0);
 
   const tagDropdownRef = useRef<HTMLDivElement | null>(null);
   const tagTriggerRef = useRef<HTMLButtonElement | null>(null);
   const isTitleFocusedRef = useRef(false);
+  const isScheduleFocusedRef = useRef(false);
   const titleDebounceTimerRef = useRef<number | null>(null);
   const pendingTitleCommitRef = useRef<(() => void) | null>(null);
   const lastCardIdRef = useRef<string | undefined>(undefined);
@@ -132,6 +143,7 @@ export function CardDetailModal() {
 
   const cardId = card?.id;
   const cardTitle = card?.title;
+  const cardSchedule = card?.targetSchedule ?? null;
 
   useEffect(() => {
     const switchedCard = lastCardIdRef.current !== cardId;
@@ -139,6 +151,7 @@ export function CardDetailModal() {
       flushPendingTitleUpdate();
       lastCardIdRef.current = cardId;
       isTitleFocusedRef.current = false;
+      isScheduleFocusedRef.current = false;
       setTagDropdownOpen(false);
       setConfirmDeleteOpen(false);
     }
@@ -149,11 +162,26 @@ export function CardDetailModal() {
     ) {
       setTitleDraft(cardTitle);
     }
-  }, [cardId, cardTitle, flushPendingTitleUpdate]);
+    if (switchedCard || !isScheduleFocusedRef.current) {
+      if (cardSchedule?.mode === 'single') {
+        setSingleDateDraft(cardSchedule.date);
+        setRangeStartDraft(cardSchedule.date);
+        setRangeEndDraft(cardSchedule.date);
+      } else if (cardSchedule?.mode === 'range') {
+        setSingleDateDraft(cardSchedule.startDate);
+        setRangeStartDraft(cardSchedule.startDate);
+        setRangeEndDraft(cardSchedule.endDate);
+      } else {
+        setSingleDateDraft('');
+        setRangeStartDraft('');
+        setRangeEndDraft('');
+      }
+    }
+  }, [cardId, cardTitle, cardSchedule, flushPendingTitleUpdate]);
 
   useEffect(() => {
     if (!tagDropdownOpen) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent | MouseEvent) => {
       if (
         tagDropdownRef.current &&
         !tagDropdownRef.current.contains(e.target as Node)
@@ -161,8 +189,8 @@ export function CardDetailModal() {
         setTagDropdownOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
   }, [tagDropdownOpen]);
 
   const isOpen = Boolean(card && board);
@@ -285,6 +313,11 @@ export function CardDetailModal() {
         if (isOpen) {
           closeCardModal();
         }
+      }}
+      onAfterClose={() => {
+        // Release cached card snapshot once the closing transition completes so ProseMirror unmounts cleanly
+        lastSnapshotRef.current = null;
+        setClosedCleanupTick((n) => n + 1);
       }}
       ariaLabelledBy={headingId}
       maxWidthClassName="max-w-[1120px]"
@@ -469,7 +502,8 @@ export function CardDetailModal() {
                   onBlur={(e: ReactFocusEvent<HTMLDivElement>) => {
                     if (
                       tagDropdownOpen &&
-                      !e.currentTarget.contains(e.relatedTarget as Node | null)
+                      e.relatedTarget !== null &&
+                      !e.currentTarget.contains(e.relatedTarget as Node)
                     ) {
                       setTagDropdownOpen(false);
                     }
@@ -599,18 +633,50 @@ export function CardDetailModal() {
                     type="date"
                     max="9999-12-31"
                     aria-label="목표 시작일"
-                    value={displayCard.targetSchedule.startDate}
+                    value={rangeStartDraft}
+                    onFocus={() => {
+                      isScheduleFocusedRef.current = true;
+                    }}
                     onChange={(e) => {
                       const nextStart = e.target.value;
-                      if (!nextStart || !isValidIsoDate(nextStart)) return;
-                      const curEnd =
-                        displayCard.targetSchedule?.mode === 'range'
-                          ? displayCard.targetSchedule.endDate
-                          : nextStart;
-                      const nextEnd = nextStart > curEnd ? nextStart : curEnd;
+                      setRangeStartDraft(nextStart);
+                      // Only commit immediately when a complete 4-digit year is already in valid range order;
+                      // never overwrite `endDate` with partial keystrokes like `0002-12-09`.
+                      if (
+                        isCompleteFourDigitYearIsoDate(nextStart) &&
+                        isCompleteFourDigitYearIsoDate(rangeEndDraft) &&
+                        nextStart <= rangeEndDraft
+                      ) {
+                        updateSchedule({
+                          mode: 'range',
+                          startDate: nextStart,
+                          endDate: rangeEndDraft,
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      isScheduleFocusedRef.current = false;
+                      if (!rangeStartDraft) {
+                        updateSchedule(null);
+                        return;
+                      }
+                      if (!isValidIsoDate(rangeStartDraft)) {
+                        setRangeStartDraft(
+                          displayCard.targetSchedule?.mode === 'range'
+                            ? displayCard.targetSchedule.startDate
+                            : '',
+                        );
+                        return;
+                      }
+                      const curEnd = isValidIsoDate(rangeEndDraft)
+                        ? rangeEndDraft
+                        : rangeStartDraft;
+                      const nextEnd =
+                        rangeStartDraft > curEnd ? rangeStartDraft : curEnd;
+                      setRangeEndDraft(nextEnd);
                       updateSchedule({
                         mode: 'range',
-                        startDate: nextStart,
+                        startDate: rangeStartDraft,
                         endDate: nextEnd,
                       });
                     }}
@@ -623,20 +689,49 @@ export function CardDetailModal() {
                     type="date"
                     max="9999-12-31"
                     aria-label="목표 종료일"
-                    value={displayCard.targetSchedule.endDate}
+                    value={rangeEndDraft}
+                    onFocus={() => {
+                      isScheduleFocusedRef.current = true;
+                    }}
                     onChange={(e) => {
                       const nextEnd = e.target.value;
-                      if (!nextEnd || !isValidIsoDate(nextEnd)) return;
-                      const curStart =
-                        displayCard.targetSchedule?.mode === 'range'
-                          ? displayCard.targetSchedule.startDate
-                          : nextEnd;
+                      setRangeEndDraft(nextEnd);
+                      if (
+                        isCompleteFourDigitYearIsoDate(rangeStartDraft) &&
+                        isCompleteFourDigitYearIsoDate(nextEnd) &&
+                        rangeStartDraft <= nextEnd
+                      ) {
+                        updateSchedule({
+                          mode: 'range',
+                          startDate: rangeStartDraft,
+                          endDate: nextEnd,
+                        });
+                      }
+                    }}
+                    onBlur={() => {
+                      isScheduleFocusedRef.current = false;
+                      if (!rangeEndDraft) {
+                        updateSchedule(null);
+                        return;
+                      }
+                      if (!isValidIsoDate(rangeEndDraft)) {
+                        setRangeEndDraft(
+                          displayCard.targetSchedule?.mode === 'range'
+                            ? displayCard.targetSchedule.endDate
+                            : '',
+                        );
+                        return;
+                      }
+                      const curStart = isValidIsoDate(rangeStartDraft)
+                        ? rangeStartDraft
+                        : rangeEndDraft;
                       const nextStart =
-                        nextEnd < curStart ? nextEnd : curStart;
+                        rangeEndDraft < curStart ? rangeEndDraft : curStart;
+                      setRangeStartDraft(nextStart);
                       updateSchedule({
                         mode: 'range',
                         startDate: nextStart,
-                        endDate: nextEnd,
+                        endDate: rangeEndDraft,
                       });
                     }}
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
@@ -647,21 +742,34 @@ export function CardDetailModal() {
                   type="date"
                   max="9999-12-31"
                   aria-label="목표 날짜"
-                  value={
-                    displayCard.targetSchedule?.mode === 'single'
-                      ? displayCard.targetSchedule.date
-                      : ''
-                  }
+                  value={singleDateDraft}
+                  onFocus={() => {
+                    isScheduleFocusedRef.current = true;
+                  }}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (!val) {
-                      updateSchedule(null);
+                    setSingleDateDraft(val);
+                    if (isCompleteFourDigitYearIsoDate(val)) {
+                      updateSchedule({ mode: 'single', date: val });
+                    }
+                  }}
+                  onBlur={() => {
+                    isScheduleFocusedRef.current = false;
+                    if (!singleDateDraft) {
+                      if (displayCard.targetSchedule !== null) {
+                        updateSchedule(null);
+                      }
                       return;
                     }
-                    if (!isValidIsoDate(val)) {
+                    if (!isValidIsoDate(singleDateDraft)) {
+                      setSingleDateDraft(
+                        displayCard.targetSchedule?.mode === 'single'
+                          ? displayCard.targetSchedule.date
+                          : '',
+                      );
                       return;
                     }
-                    updateSchedule({ mode: 'single', date: val });
+                    updateSchedule({ mode: 'single', date: singleDateDraft });
                   }}
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                 />

@@ -302,15 +302,22 @@ export function computeCoachmarkPosition(
       const fitsRight =
         targetRight + gap + cardSize.width <= viewport.width - margin;
       const fitsLeft = targetRect.left - gap - cardSize.width >= margin;
+      const fitsBottom =
+        targetBottom + gap + cardSize.height <= viewport.height - margin;
       if (fitsRight) {
         left = targetRight + gap;
         top = targetRect.top;
       } else if (fitsLeft) {
         left = targetRect.left - gap - cardSize.width;
         top = targetRect.top;
-      } else {
+      } else if (fitsBottom) {
         left = targetRect.left;
         top = targetBottom + gap;
+      } else {
+        // On medium viewports (e.g. Step 5 spotlighting the left WYSIWYG editor inside CardDetailModal),
+        // dock to the opposite right side of the viewport so the spotlighted editor stays visible.
+        left = viewport.width - cardSize.width - margin;
+        top = targetRect.top;
       }
       break;
     }

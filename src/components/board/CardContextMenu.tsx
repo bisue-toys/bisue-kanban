@@ -90,8 +90,15 @@ function positionFixedFallback(
   popoverEl: HTMLElement,
   anchorRect: { left: number; top: number; right: number; bottom: number },
   kind: 'cursor' | 'button' | 'submenu',
+  hasNativeSourceAnchor = false,
 ): void {
-  if (supportsCssAnchorPositioning && supportsToggleEventSource) return;
+  if (
+    supportsCssAnchorPositioning &&
+    supportsToggleEventSource &&
+    hasNativeSourceAnchor
+  ) {
+    return;
+  }
 
   popoverEl.style.position = 'fixed';
   popoverEl.style.margin = '0';
@@ -273,12 +280,13 @@ export const CardContextMenu = forwardRef<
       }
     };
 
-    const handleToggle = (event: Event) => {
-      const te = event as ToggleEvent;
+      const handleToggle = (event: Event) => {
+      const te = event as ToggleEvent & { source?: Element | null };
       const open = te.newState === 'open';
       setIsRootOpen(open);
 
       if (open) {
+        const hasNativeSource = Boolean(te.source);
         const mode = popover.dataset.source === 'button' ? 'button' : 'cursor';
         if (mode === 'cursor' && lastPointRef.current) {
           positionFixedFallback(
@@ -290,12 +298,14 @@ export const CardContextMenu = forwardRef<
               bottom: lastPointRef.current.y,
             },
             'cursor',
+            hasNativeSource,
           );
         } else if (triggerRef.current) {
           positionFixedFallback(
             popover,
             triggerRef.current.getBoundingClientRect(),
             'button',
+            hasNativeSource,
           );
         }
 
@@ -328,25 +338,29 @@ export const CardContextMenu = forwardRef<
     const movePop = moveSubPopoverRef.current;
 
     const onTagToggle = (e: Event) => {
-      const open = (e as ToggleEvent).newState === 'open';
+      const te = e as ToggleEvent & { source?: Element | null };
+      const open = te.newState === 'open';
       setIsTagSubOpen(open);
       if (open && tagPop && tagSubTriggerRef.current) {
         positionFixedFallback(
           tagPop,
           tagSubTriggerRef.current.getBoundingClientRect(),
           'submenu',
+          Boolean(te.source),
         );
       }
     };
 
     const onMoveToggle = (e: Event) => {
-      const open = (e as ToggleEvent).newState === 'open';
+      const te = e as ToggleEvent & { source?: Element | null };
+      const open = te.newState === 'open';
       setIsMoveSubOpen(open);
       if (open && movePop && moveSubTriggerRef.current) {
         positionFixedFallback(
           movePop,
           moveSubTriggerRef.current.getBoundingClientRect(),
           'submenu',
+          Boolean(te.source),
         );
       }
     };
@@ -359,7 +373,7 @@ export const CardContextMenu = forwardRef<
     };
   }, [otherLines.length]);
 
-  // Close menus if focus moves completely outside the menu system
+  // Close menus if focus moves completely outside the menu system or if the board scrolls/resizes underneath
   useEffect(() => {
     if (!isRootOpen) return;
     const handleFocusIn = (e: FocusEvent) => {
@@ -373,8 +387,28 @@ export const CardContextMenu = forwardRef<
       }
       closeAllMenus(false);
     };
+    const handleExternalScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (rootPopoverRef.current?.contains(target) ||
+          tagSubPopoverRef.current?.contains(target) ||
+          moveSubPopoverRef.current?.contains(target))
+      ) {
+        return;
+      }
+      closeAllMenus(false);
+    };
+    const handleResize = () => closeAllMenus(false);
+
     document.addEventListener('focusin', handleFocusIn);
-    return () => document.removeEventListener('focusin', handleFocusIn);
+    window.addEventListener('scroll', handleExternalScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('focusin', handleFocusIn);
+      window.removeEventListener('scroll', handleExternalScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [isRootOpen, closeAllMenus]);
 
   const startSafeTriangleBridge = (
@@ -690,14 +724,18 @@ export const CardContextMenu = forwardRef<
               startSafeTriangleBridge(tagSubPopoverRef.current, e)
             }
             onKeyDown={(e) => {
-              if (e.key === 'ArrowRight') {
+              if (
+                e.key === 'ArrowRight' ||
+                e.key === 'Enter' ||
+                e.key === ' '
+              ) {
                 e.preventDefault();
                 e.stopPropagation();
                 previewSubmenu('tags', true);
               }
             }}
-            onClick={() => {
-              previewSubmenu('tags', false);
+            onClick={(e) => {
+              previewSubmenu('tags', e.detail === 0);
             }}
           >
             <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -804,14 +842,18 @@ export const CardContextMenu = forwardRef<
                   startSafeTriangleBridge(moveSubPopoverRef.current, e)
                 }
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowRight') {
+                  if (
+                    e.key === 'ArrowRight' ||
+                    e.key === 'Enter' ||
+                    e.key === ' '
+                  ) {
                     e.preventDefault();
                     e.stopPropagation();
                     previewSubmenu('move', true);
                   }
                 }}
-                onClick={() => {
-                  previewSubmenu('move', false);
+                onClick={(e) => {
+                  previewSubmenu('move', e.detail === 0);
                 }}
               >
                 <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-slate-400" />

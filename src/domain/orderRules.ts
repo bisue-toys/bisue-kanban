@@ -47,6 +47,7 @@ export function moveOrReorderCard(
   activeCardId: string,
   targetLineId: string,
   overCardId?: string,
+  insertAfter?: boolean,
 ): Card[] {
   const activeCard = allCards.find(
     (c) => c.id === activeCardId && !isCardArchived(c),
@@ -64,19 +65,31 @@ export function moveOrReorderCard(
     const fromIdx = lineCards.findIndex((c) => c.id === activeCardId);
     if (fromIdx < 0) return [...allCards];
 
-    const reordered = [...lineCards];
+    let reordered: Card[];
     if (!overCardId) {
       if (fromIdx === lineCards.length - 1) return [...allCards];
+      reordered = [...lineCards];
       const [removed] = reordered.splice(fromIdx, 1);
       if (!removed) return [...allCards];
       reordered.push(removed);
+    } else if (insertAfter !== undefined) {
+      const remaining = lineCards.filter((c) => c.id !== activeCardId);
+      const overIdx = remaining.findIndex((c) => c.id === overCardId);
+      if (overIdx < 0) return [...allCards];
+      const targetIdx = insertAfter ? overIdx + 1 : overIdx;
+      remaining.splice(targetIdx, 0, activeCard);
+      reordered = remaining;
     } else {
       const toIdx = lineCards.findIndex((c) => c.id === overCardId);
       if (toIdx < 0) return [...allCards];
+      reordered = [...lineCards];
       const [removed] = reordered.splice(fromIdx, 1);
       if (!removed) return [...allCards];
       reordered.splice(toIdx, 0, removed);
     }
+
+    const unchanged = reordered.every((c, idx) => lineCards[idx]?.id === c.id);
+    if (unchanged) return [...allCards];
 
     const nextOrders = new Map<string, number>();
     reordered.forEach((c, idx) => nextOrders.set(c.id, idx));
@@ -111,7 +124,8 @@ export function moveOrReorderCard(
   if (overCardId) {
     const overIdx = nextTarget.findIndex((c) => c.id === overCardId);
     if (overIdx >= 0) {
-      nextTarget.splice(overIdx, 0, movedCard);
+      const insertIdx = insertAfter ? overIdx + 1 : overIdx;
+      nextTarget.splice(insertIdx, 0, movedCard);
     } else {
       nextTarget.push(movedCard);
     }
@@ -139,6 +153,7 @@ export function applyCardDragOverTarget(
   overTarget: {
     readonly kind: 'line' | 'card';
     readonly entityId: string;
+    readonly insertAfter?: boolean;
   },
 ): Card[] {
   const activeCard = cards.find(
@@ -152,13 +167,21 @@ export function applyCardDragOverTarget(
       (c) => c.id === overTarget.entityId && !isCardArchived(c),
     );
     if (!overCard) return [...cards];
-    return moveOrReorderCard(cards, activeCardId, overCard.lineId, overCard.id);
+    return moveOrReorderCard(
+      cards,
+      activeCardId,
+      overCard.lineId,
+      overCard.id,
+      overTarget.insertAfter,
+    );
   }
 
-  // Hovering a column container (`line:*`): only move when entering a DIFFERENT column
-  // (e.g., an empty column or below another column's cards). Hovering the card's own column
-  // header must NOT teleport the top card to the bottom of its column.
-  if (activeCard.lineId === overTarget.entityId) {
+  // Hovering a column container (`line:*`):
+  // - Hovering the top header (`insertAfter !== true`) of the card's own column must NOT teleport
+  //   the top card to the bottom of its column.
+  // - Dragging into the empty bottom drop zone below a column's cards (`insertAfter === true`) OR
+  //   entering a different column places the card at the end of that column.
+  if (activeCard.lineId === overTarget.entityId && !overTarget.insertAfter) {
     return [...cards];
   }
   return moveOrReorderCard(cards, activeCardId, overTarget.entityId);

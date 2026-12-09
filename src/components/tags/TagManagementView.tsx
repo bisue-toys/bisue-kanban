@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { sortByOrder } from '../../domain/orderRules';
 import {
+  getRelativeLuminance,
   hasDuplicateTagNameInOverlappingScope,
   normalizeHexColor,
   PRESET_TAG_COLORS,
@@ -344,7 +345,12 @@ export function TagManagementView() {
                     e.preventDefault();
                     handleSaveEdit(tag);
                   } else if (e.key === 'Escape') {
+                    e.preventDefault();
                     setEditingDraft(null);
+                    focusFallbackAfterRemoval([
+                      `[data-tag-edit-btn="${tag.id}"]`,
+                      '#new-tag-name',
+                    ]);
                   }
                 }}
                 className="w-16 bg-transparent font-mono text-[11px] font-semibold text-slate-700 uppercase focus:outline-none"
@@ -354,26 +360,37 @@ export function TagManagementView() {
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              {PRESET_TAG_COLORS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  onClick={() =>
-                    setEditingDraft({
-                      ...editingDraft,
-                      color: hex,
-                      error: null,
-                    })
-                  }
-                  style={{ backgroundColor: hex }}
-                  aria-label={`색상 ${hex}`}
-                  className={`h-6 w-6 rounded-full ${
-                    normalizeHexColor(editingDraft.color) === hex
-                      ? 'ring-2 ring-indigo-600 ring-offset-1'
-                      : ''
-                  }`}
-                />
-              ))}
+              {PRESET_TAG_COLORS.map((hex) => {
+                const isSelected = normalizeHexColor(editingDraft.color) === hex;
+                const checkColor =
+                  getRelativeLuminance(hex) > 0.35 ? '#0F172A' : '#FFFFFF';
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      setEditingDraft({
+                        ...editingDraft,
+                        color: hex,
+                        error: null,
+                      })
+                    }
+                    style={{
+                      backgroundColor: hex,
+                      color: checkColor,
+                    }}
+                    aria-label={`색상 ${hex}`}
+                    className={`inline-flex h-6 w-6 items-center justify-center rounded-full ${
+                      isSelected ? 'ring-2 ring-indigo-600 ring-offset-1' : ''
+                    }`}
+                  >
+                    {isSelected ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -401,7 +418,7 @@ export function TagManagementView() {
           </div>
 
           {editingDraft.error ? (
-            <p className="text-[11px] font-medium text-red-600">
+            <p role="alert" className="text-[11px] font-medium text-red-600">
               {editingDraft.error}
             </p>
           ) : null}

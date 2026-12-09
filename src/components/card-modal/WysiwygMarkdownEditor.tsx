@@ -219,6 +219,11 @@ export function WysiwygMarkdownEditor({
     );
   }
 
+  const isValidHttpHostname = (hostname: string): boolean =>
+    hostname === 'localhost' ||
+    hostname.includes('.') ||
+    hostname.startsWith('[');
+
   const applyLink = () => {
     const trimmed = linkUrlInput.trim();
     if (!trimmed) {
@@ -251,13 +256,17 @@ export function WysiwygMarkdownEditor({
         const parsedUrl = new URL(candidateHref);
         if (
           (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
-          !parsedUrl.hostname.includes('.')
+          !isValidHttpHostname(parsedUrl.hostname)
         ) {
-          setPopoverError('유효한 도메인을 포함한 URL(예: https://example.com)을 입력해 주세요.');
+          setPopoverError(
+            '유효한 도메인 또는 localhost를 포함한 URL(예: https://example.com)을 입력해 주세요.',
+          );
           return;
         }
       } catch {
-        setPopoverError('유효한 URL 형식(예: https://example.com)을 입력해 주세요.');
+        setPopoverError(
+          '유효한 URL 형식(예: https://example.com)을 입력해 주세요.',
+        );
         return;
       }
     }
@@ -285,7 +294,11 @@ export function WysiwygMarkdownEditor({
       );
       return;
     }
-    if (/^(javascript|vbscript):/i.test(trimmedUrl)) {
+    if (
+      trimmedUrl.startsWith('/') ||
+      (/^[a-z][a-z0-9+.-]*:/i.test(trimmedUrl) &&
+        !/^https?:\/\//i.test(trimmedUrl))
+    ) {
       setPopoverError('유효한 http:// 또는 https:// 이미지 URL을 입력해 주세요.');
       return;
     }
@@ -293,6 +306,20 @@ export function WysiwygMarkdownEditor({
     const normalizedSrc = /^https?:\/\//i.test(trimmedUrl)
       ? trimmedUrl
       : `https://${trimmedUrl}`;
+
+    try {
+      const parsedImg = new URL(normalizedSrc);
+      if (
+        (parsedImg.protocol !== 'http:' && parsedImg.protocol !== 'https:') ||
+        !isValidHttpHostname(parsedImg.hostname)
+      ) {
+        setPopoverError('유효한 http:// 또는 https:// 이미지 URL을 입력해 주세요.');
+        return;
+      }
+    } catch {
+      setPopoverError('유효한 http:// 또는 https:// 이미지 URL을 입력해 주세요.');
+      return;
+    }
 
     editor
       .chain()

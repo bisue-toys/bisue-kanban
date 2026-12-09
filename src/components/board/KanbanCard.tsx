@@ -89,6 +89,17 @@ export const KanbanCard = memo(function KanbanCard({
     }
   }, [isDragging, badgeTooltip]);
 
+  useEffect(() => {
+    if (!badgeTooltip || typeof window === 'undefined') return;
+    const dismissTooltip = () => setBadgeTooltip(null);
+    window.addEventListener('scroll', dismissTooltip, true);
+    window.addEventListener('pointerdown', dismissTooltip, true);
+    return () => {
+      window.removeEventListener('scroll', dismissTooltip, true);
+      window.removeEventListener('pointerdown', dismissTooltip, true);
+    };
+  }, [badgeTooltip]);
+
   const style = isOverlay
     ? undefined
     : {
@@ -256,6 +267,7 @@ export const KanbanCard = memo(function KanbanCard({
                             )
                           }
                           onPointerLeave={() => setBadgeTooltip(null)}
+                          onPointerCancel={() => setBadgeTooltip(null)}
                           className={`inline-flex items-center gap-1 rounded-md border px-1.75 py-0.5 text-[11px] font-semibold ${
                             isAllDone
                               ? 'border-green-200 bg-green-50 text-green-700'

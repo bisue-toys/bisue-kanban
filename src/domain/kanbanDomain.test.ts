@@ -29,7 +29,9 @@ import {
 import {
   computeTagBadgePalette,
   getAvailableTagsForBoard,
+  getWcagContrastRatioFromLuminance,
   hasDuplicateTagNameInOverlappingScope,
+  PRESET_TAG_COLORS,
 } from './tagRules';
 import { applyCardDragOverTarget, sortByOrder } from './orderRules';
 import type { BoardFilterState, Card, Tag } from './types';
@@ -116,11 +118,42 @@ describe('tagRules', () => {
     ).toBe(false);
   });
 
-  it('produces readable dark foreground palette even for pure yellow or white HEX', () => {
-    const yellowPalette = computeTagBadgePalette('#FFFF00');
-    const whitePalette = computeTagBadgePalette('#FFFFFF');
-    expect(yellowPalette.textColor).not.toBe('rgb(255, 255, 0)');
-    expect(whitePalette.textColor).not.toBe('rgb(255, 255, 255)');
+  it('guarantees WCAG AA (>= 4.5:1) contrast ratio across bright, mid-luminance, dark, and preset HEX colors', () => {
+    const parseRgbLuminance = (rgbStr: string): number => {
+      const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(rgbStr);
+      expect(m).not.toBeNull();
+      const toLin = (c: number) => {
+        const s = c / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return (
+        0.2126 * toLin(Number(m![1])) +
+        0.7152 * toLin(Number(m![2])) +
+        0.0722 * toLin(Number(m![3]))
+      );
+    };
+
+    const samples = [
+      ...PRESET_TAG_COLORS,
+      '#FFFFFF',
+      '#FFFF00',
+      '#00FF00',
+      '#00B545',
+      '#38BDF8',
+      '#9CA3AF',
+      '#8E95A2',
+      '#D4D4D4',
+      '#000000',
+    ];
+
+    for (const hex of samples) {
+      const palette = computeTagBadgePalette(hex);
+      const ratio = getWcagContrastRatioFromLuminance(
+        parseRgbLuminance(palette.backgroundColor),
+        parseRgbLuminance(palette.textColor),
+      );
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
 
@@ -566,6 +599,75 @@ describe('kanbanReducer & backupSchema', () => {
         (c) => c.id,
       ),
     ).toEqual(['c_a', 'c_top', 'c_bottom']);
+
+    // Cross-line drag onto a 1-card column below the sole card (`insertAfter: true`) places `c_a` AFTER `c_top`
+    const oneCardTarget = cards.filter((c) => c.id !== 'c_bottom');
+    const afterSingleBottomCard = applyCardDragOverTarget(
+      oneCardTarget,
+      'c_a',
+      {
+        kind: 'card',
+        entityId: 'c_top',
+        insertAfter: true,
+      },
+    );
+    expect(
+      sortByOrder(afterSingleBottomCard.filter((c) => c.lineId === 'l2')).map(
+        (c) => c.id,
+      ),
+    ).toEqual(['c_top', 'c_a']);
+
+    // Even after preview already moved `c_a` above `c_top` (`[c_a, c_top]`), dragging into `line:l2` bottom zone (`insertAfter: true`) moves `c_a` to bottom
+    const previewAtTop = applyCardDragOverTarget(oneCardTarget, 'c_a', {
+      kind: 'card',
+      entityId: 'c_top',
+      insertAfter: false,
+    });
+    const movedToColumnBottom = applyCardDragOverTarget(previewAtTop, 'c_a', {
+      kind: 'line',
+      entityId: 'l2',
+      insertAfter: true,
+    });
+    expect(
+      sortByOrder(movedToColumnBottom.filter((c) => c.lineId === 'l2')).map(
+        (c) => c.id,
+      ),
+    ).toEqual(['c_top', 'c_a']);
+  });
+
+  it('assigns monotonic non-colliding order indices when adding workspaces or boards after deletions', () => {
+    let state = createSampleKanbanData('2026-12-08T00:00:00Z');
+    const wsId = state.workspaces[0]!.id;
+    const firstBoardId = state.boards[0]!.id;
+
+    state = kanbanReducer(state, {
+      type: 'ADD_BOARD',
+      id: 'bd_b',
+      workspaceId: wsId,
+      name: '보드 B',
+    });
+    state = kanbanReducer(state, {
+      type: 'ADD_BOARD',
+      id: 'bd_c',
+      workspaceId: wsId,
+      name: '보드 C',
+    });
+
+    // Delete the first two boards, then add Board D — Board D must sort AFTER surviving Board C
+    state = kanbanReducer(state, { type: 'DELETE_BOARD', boardId: firstBoardId });
+    state = kanbanReducer(state, { type: 'DELETE_BOARD', boardId: 'bd_b' });
+    state = kanbanReducer(state, {
+      type: 'ADD_BOARD',
+      id: 'bd_d',
+      workspaceId: wsId,
+      name: '보드 D',
+    });
+
+    const orderedBoardIds = sortByOrder(
+      state.boards.filter((b) => b.workspaceId === wsId),
+    ).map((b) => b.id);
+    expect(orderedBoardIds).toEqual(['bd_c', 'bd_d']);
+    expect(new Set(state.boards.map((b) => b.order)).size).toBe(2);
   });
 
   it('ignores malformed 5-digit ISO years in UPDATE_CARD targetSchedule so state stays export-valid', () => {

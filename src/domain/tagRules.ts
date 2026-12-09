@@ -47,8 +47,7 @@ function channelToLinear(channel255: number): number {
   return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
 }
 
-export function getRelativeLuminance(hex: string): number {
-  const { r, g, b } = hexToRgb(hex);
+function getRgbLuminance({ r, g, b }: RgbColor): number {
   return (
     0.2126 * channelToLinear(r) +
     0.7152 * channelToLinear(g) +
@@ -56,12 +55,34 @@ export function getRelativeLuminance(hex: string): number {
   );
 }
 
-function mixRgb(a: RgbColor, b: RgbColor, weightA: number): string {
+export function getRelativeLuminance(hex: string): number {
+  return getRgbLuminance(hexToRgb(hex));
+}
+
+function mixRgbStruct(a: RgbColor, b: RgbColor, weightA: number): RgbColor {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
-  const r = clamp(a.r * weightA + b.r * (1 - weightA));
-  const g = clamp(a.g * weightA + b.g * (1 - weightA));
-  const bl = clamp(a.b * weightA + b.b * (1 - weightA));
-  return `rgb(${r}, ${g}, ${bl})`;
+  return {
+    r: clamp(a.r * weightA + b.r * (1 - weightA)),
+    g: clamp(a.g * weightA + b.g * (1 - weightA)),
+    b: clamp(a.b * weightA + b.b * (1 - weightA)),
+  };
+}
+
+function formatRgb({ r, g, b }: RgbColor): string {
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function mixRgb(a: RgbColor, b: RgbColor, weightA: number): string {
+  return formatRgb(mixRgbStruct(a, b, weightA));
+}
+
+export function getWcagContrastRatioFromLuminance(
+  lumA: number,
+  lumB: number,
+): number {
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
 }
 
 export interface TagBadgePalette {
@@ -79,33 +100,47 @@ export interface TagBadgePalette {
 export function computeTagBadgePalette(hexColor: string): TagBadgePalette {
   const validHex = normalizeHexColor(hexColor) ?? '#4F46E5';
   const base = hexToRgb(validHex);
-  const luminance = getRelativeLuminance(validHex);
+  const luminance = getRgbLuminance(base);
   const white: RgbColor = { r: 255, g: 255, b: 255 };
   const slate900: RgbColor = { r: 15, g: 23, b: 42 };
 
+  const bgWeight = luminance > 0.65 ? 0.28 : luminance > 0.32 ? 0.16 : 0.12;
+  const bgRgb = mixRgbStruct(base, white, bgWeight);
+  const bgLuminance = getRgbLuminance(bgRgb);
+
+  let textWeight = luminance > 0.65 ? 0.18 : luminance > 0.32 ? 0.42 : 0.62;
+  let textRgb = mixRgbStruct(base, slate900, textWeight);
+  while (
+    textWeight > 0 &&
+    getWcagContrastRatioFromLuminance(bgLuminance, getRgbLuminance(textRgb)) <
+      4.6
+  ) {
+    textWeight = Math.max(0, textWeight - 0.08);
+    textRgb = mixRgbStruct(base, slate900, textWeight);
+  }
+
   if (luminance > 0.65) {
-    // Very bright color (e.g. yellow, white, pastel mint): strengthen border/dot and darken text
     return {
-      backgroundColor: mixRgb(base, white, 0.28),
+      backgroundColor: formatRgb(bgRgb),
       borderColor: mixRgb(base, slate900, 0.55),
-      textColor: mixRgb(base, slate900, 0.18),
+      textColor: formatRgb(textRgb),
       dotColor: mixRgb(base, slate900, 0.65),
     };
   }
 
   if (luminance > 0.32) {
     return {
-      backgroundColor: mixRgb(base, white, 0.16),
+      backgroundColor: formatRgb(bgRgb),
       borderColor: mixRgb(base, white, 0.36),
-      textColor: mixRgb(base, slate900, 0.42),
+      textColor: formatRgb(textRgb),
       dotColor: validHex,
     };
   }
 
   return {
-    backgroundColor: mixRgb(base, white, 0.12),
+    backgroundColor: formatRgb(bgRgb),
     borderColor: mixRgb(base, white, 0.28),
-    textColor: mixRgb(base, slate900, 0.62),
+    textColor: formatRgb(textRgb),
     dotColor: validHex,
   };
 }

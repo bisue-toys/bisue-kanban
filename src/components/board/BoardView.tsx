@@ -70,6 +70,36 @@ function parseSortableId(rawId: string | number): {
   return null;
 }
 
+function computeCardDragInsertAfter(
+  active: DragOverEvent['active'],
+  over: NonNullable<DragOverEvent['over']>,
+  overParsed: { readonly kind: 'line' | 'card'; readonly entityId: string },
+  currentCards: readonly Card[],
+  activeCardId: string,
+): boolean {
+  const translated = active.rect.current.translated;
+  if (!translated) return false;
+  const activeCenterY = translated.top + translated.height / 2;
+
+  if (overParsed.kind === 'line') {
+    const headerThreshold = Math.min(84, over.rect.height * 0.35);
+    return activeCenterY > over.rect.top + headerThreshold;
+  }
+
+  const overCenterY = over.rect.top + over.rect.height / 2;
+  // KeyboardSensor snaps `translated.top` onto `over.rect.top` (`activeCenterY ≈ overCenterY`):
+  // break ties by card order within the same line so ArrowDown/ArrowUp swaps deterministically.
+  if (Math.abs(activeCenterY - overCenterY) <= 2) {
+    const activeCard = currentCards.find((c) => c.id === activeCardId);
+    const overCard = currentCards.find((c) => c.id === overParsed.entityId);
+    if (activeCard && overCard && activeCard.lineId === overCard.lineId) {
+      return activeCard.order < overCard.order;
+    }
+  }
+
+  return activeCenterY > overCenterY;
+}
+
 export function BoardView({ board, filterSlot }: BoardViewProps) {
   const {
     data,
@@ -333,16 +363,23 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     const overParsed = parseSortableId(over.id);
     if (!activeParsed || activeParsed.kind !== 'card' || !overParsed) return;
 
-    const overKey = String(over.id);
+    const currentCards = dragPreviewCards ?? allBoardCards;
+    const insertAfter = computeCardDragInsertAfter(
+      active,
+      over,
+      overParsed,
+      currentCards,
+      activeParsed.entityId,
+    );
+    const overKey = `${String(over.id)}:${insertAfter ? 'after' : 'before'}`;
     if (lastProcessedOverIdRef.current === overKey) return;
     lastProcessedOverIdRef.current = overKey;
 
     setDragPreviewCards((prev) =>
-      applyCardDragOverTarget(
-        prev ?? allBoardCards,
-        activeParsed.entityId,
-        overParsed,
-      ),
+      applyCardDragOverTarget(prev ?? allBoardCards, activeParsed.entityId, {
+        ...overParsed,
+        insertAfter,
+      }),
     );
   };
 
@@ -374,15 +411,22 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     }
 
     if (activeParsed.kind === 'card') {
-      // Only apply `overParsed` if `handleDragOver` did not already position the card for this exact `over.id`
+      const insertAfter = computeCardDragInsertAfter(
+        active,
+        over,
+        overParsed,
+        currentPreview,
+        activeParsed.entityId,
+      );
+      const overKey = `${String(over.id)}:${insertAfter ? 'after' : 'before'}`;
+      // Only apply `overParsed` if `handleDragOver` did not already position the card for this exact `over.id` + half
       const finalCards =
-        String(over.id) === alreadyAppliedOverId
+        overKey === alreadyAppliedOverId
           ? currentPreview
-          : applyCardDragOverTarget(
-              currentPreview,
-              activeParsed.entityId,
-              overParsed,
-            );
+          : applyCardDragOverTarget(currentPreview, activeParsed.entityId, {
+              ...overParsed,
+              insertAfter,
+            });
 
       const origById = new Map(
         allBoardCards.map((c) => [c.id, { lineId: c.lineId, order: c.order }]),

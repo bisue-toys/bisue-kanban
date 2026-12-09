@@ -239,7 +239,7 @@ export function Sidebar() {
             role={isMobileOverlayDrawer ? 'dialog' : undefined}
             aria-modal={isMobileOverlayDrawer ? true : undefined}
             aria-label="워크스페이스 내비게이션"
-            className="fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white shadow-2xl md:static md:z-auto md:shadow-none"
+            className="fixed inset-y-0 left-0 z-40 flex h-full w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white shadow-2xl md:static md:z-auto md:shadow-none"
           >
         {/* Brand Header */}
         <div className="flex h-14.5 shrink-0 items-center justify-between border-b border-slate-100 px-4">
@@ -267,7 +267,7 @@ export function Sidebar() {
         {/* Workspaces & Boards Tree */}
         <div
           data-tour="sidebar-workspaces"
-          className="flex-1 overflow-y-auto px-3 py-4"
+          className="min-h-44 flex-1 overflow-y-auto px-3 py-4"
         >
           <div className="mb-2.5 flex items-center justify-between px-1.5">
             <span className="text-[11px] font-bold text-slate-500">

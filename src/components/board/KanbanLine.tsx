@@ -98,7 +98,7 @@ export const KanbanLine = memo(function KanbanLine({
     );
     firstItem?.focus();
 
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent | MouseEvent) => {
       if (
         menuContainerRef.current &&
         !menuContainerRef.current.contains(e.target as Node)
@@ -106,14 +106,17 @@ export const KanbanLine = memo(function KanbanLine({
         setIsMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('pointerdown', handleOutside);
     };
   }, [isMenuOpen]);
 
   const handleMenuBlur = (e: ReactFocusEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+    if (
+      e.relatedTarget !== null &&
+      !e.currentTarget.contains(e.relatedTarget as Node)
+    ) {
       setIsMenuOpen(false);
     }
   };

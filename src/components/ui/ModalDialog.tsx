@@ -10,6 +10,7 @@ import {
 export interface ModalDialogProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onAfterClose?: () => void;
   readonly ariaLabelledBy?: string;
   readonly ariaLabel?: string;
   readonly maxWidthClassName?: string;
@@ -58,6 +59,7 @@ function supportsTopLayerExit(): boolean {
 export function ModalDialog({
   open,
   onClose,
+  onAfterClose,
   ariaLabelledBy,
   ariaLabel,
   maxWidthClassName = 'max-w-lg',
@@ -70,10 +72,14 @@ export function ModalDialog({
   const pressedOutsideRef = useRef(false);
   const closingInFlightRef = useRef(false);
   const suppressNextCloseCallbackRef = useRef(false);
+  const closeGenerationRef = useRef(0);
+  const latestOpenRef = useRef(open);
+  latestOpenRef.current = open;
 
   const animateCloseDialog = useCallback(
     async (dialog: HTMLDialogElement, suppressCloseCallback: boolean) => {
       if (!dialog.open || closingInFlightRef.current) return;
+      const closeGen = ++closeGenerationRef.current;
       closingInFlightRef.current = true;
       if (suppressCloseCallback) {
         suppressNextCloseCallbackRef.current = true;
@@ -92,7 +98,21 @@ export function ModalDialog({
               new Promise((resolve) => setTimeout(resolve, 260)),
             ]);
           }
+          // Abort closing if the modal was reopened while the exit animation was in flight
+          if (
+            closeGen !== closeGenerationRef.current ||
+            latestOpenRef.current
+          ) {
+            dialog.removeAttribute('data-closing');
+            return;
+          }
           dialog.removeAttribute('data-closing');
+        }
+        if (
+          closeGen !== closeGenerationRef.current ||
+          latestOpenRef.current
+        ) {
+          return;
         }
         if (dialog.open) {
           dialog.close();
@@ -100,7 +120,9 @@ export function ModalDialog({
           suppressNextCloseCallbackRef.current = false;
         }
       } finally {
-        closingInFlightRef.current = false;
+        if (closeGen === closeGenerationRef.current) {
+          closingInFlightRef.current = false;
+        }
       }
     },
     [],
@@ -110,12 +132,16 @@ export function ModalDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (open && !dialog.open) {
+    if (open) {
+      // Cancel any in-flight exit animation even if `dialog.open` is still true during the 220ms transition
+      closeGenerationRef.current += 1;
       dialog.removeAttribute('data-closing');
       closingInFlightRef.current = false;
       suppressNextCloseCallbackRef.current = false;
-      dialog.showModal();
-    } else if (!open && dialog.open) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
       // Parent already transitioned `open` to false (e.g., ConfirmDialog onConfirm); do not fire `onClose` again on native close
       void animateCloseDialog(dialog, true);
     }
@@ -200,11 +226,14 @@ export function ModalDialog({
           dialogRef.current.removeAttribute('data-closing');
         }
         closingInFlightRef.current = false;
-        if (suppressNextCloseCallbackRef.current) {
-          suppressNextCloseCallbackRef.current = false;
-          return;
+        const wasSuppressed = suppressNextCloseCallbackRef.current;
+        suppressNextCloseCallbackRef.current = false;
+        if (!wasSuppressed) {
+          onClose();
         }
-        onClose();
+        if (!latestOpenRef.current) {
+          onAfterClose?.();
+        }
       }}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}

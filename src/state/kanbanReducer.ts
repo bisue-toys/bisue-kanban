@@ -195,7 +195,11 @@ export function kanbanReducer(
 
       const wsId = action.id ?? createId('ws');
       const boardId = action.initialBoardId ?? createId('bd');
-      const nextOrder = state.workspaces.length;
+      const maxOrder = state.workspaces.reduce(
+        (max, ws) => Math.max(max, ws.order),
+        -1,
+      );
+      const nextOrder = maxOrder + 1;
 
       const newWorkspace: Workspace = {
         id: wsId,
@@ -261,11 +265,13 @@ export function kanbanReducer(
           .map((t) => t.id),
       );
 
+      const remainingWorkspaces = sortByOrder(
+        state.workspaces.filter((ws) => ws.id !== action.workspaceId),
+      ).map((ws, idx) => (ws.order === idx ? ws : { ...ws, order: idx }));
+
       return {
         ...state,
-        workspaces: state.workspaces.filter(
-          (ws) => ws.id !== action.workspaceId,
-        ),
+        workspaces: remainingWorkspaces,
         boards: state.boards.filter(
           (b) => b.workspaceId !== action.workspaceId,
         ),
@@ -292,12 +298,16 @@ export function kanbanReducer(
       const siblingBoards = state.boards.filter(
         (b) => b.workspaceId === action.workspaceId,
       );
+      const maxBoardOrder = siblingBoards.reduce(
+        (max, b) => Math.max(max, b.order),
+        -1,
+      );
       const newBoard: Board = {
         id: boardId,
         workspaceId: action.workspaceId,
         name,
         compactView: false,
-        order: siblingBoards.length,
+        order: maxBoardOrder + 1,
         createdAt: nowIso,
       };
       const defaultLines = createDefaultLinesForBoard(boardId);
@@ -334,6 +344,9 @@ export function kanbanReducer(
       };
 
     case 'DELETE_BOARD': {
+      const deletedBoard = state.boards.find((b) => b.id === action.boardId);
+      if (!deletedBoard) return state;
+
       const deletedTagIds = new Set(
         state.tags
           .filter(
@@ -343,9 +356,27 @@ export function kanbanReducer(
           .map((t) => t.id),
       );
 
+      const remainingBoardsRaw = state.boards.filter(
+        (b) => b.id !== action.boardId,
+      );
+      const reorderedSiblings = new Map<string, number>();
+      sortByOrder(
+        remainingBoardsRaw.filter(
+          (b) => b.workspaceId === deletedBoard.workspaceId,
+        ),
+      ).forEach((b, idx) => {
+        reorderedSiblings.set(b.id, idx);
+      });
+      const remainingBoards = remainingBoardsRaw.map((b) => {
+        const nextOrder = reorderedSiblings.get(b.id);
+        return nextOrder !== undefined && nextOrder !== b.order
+          ? { ...b, order: nextOrder }
+          : b;
+      });
+
       return {
         ...state,
-        boards: state.boards.filter((b) => b.id !== action.boardId),
+        boards: remainingBoards,
         lines: state.lines.filter((l) => l.boardId !== action.boardId),
         cards: state.cards
           .filter((c) => c.boardId !== action.boardId)
@@ -397,7 +428,21 @@ export function kanbanReducer(
       const deletedLine = state.lines.find((l) => l.id === action.lineId);
       if (!deletedLine) return state;
 
-      const remainingLines = state.lines.filter((l) => l.id !== action.lineId);
+      const remainingLinesRaw = state.lines.filter(
+        (l) => l.id !== action.lineId,
+      );
+      const reorderedBoardLines = new Map<string, number>();
+      sortByOrder(
+        remainingLinesRaw.filter((l) => l.boardId === deletedLine.boardId),
+      ).forEach((l, idx) => {
+        reorderedBoardLines.set(l.id, idx);
+      });
+      const remainingLines = remainingLinesRaw.map((l) => {
+        const nextOrder = reorderedBoardLines.get(l.id);
+        return nextOrder !== undefined && nextOrder !== l.order
+          ? { ...l, order: nextOrder }
+          : l;
+      });
 
       // Keep archived cards' original deleted `lineId` intact while recording `archivedFromLineTitle`
       // so ArchiveModal accurately displays "<원래 라인명> (삭제됨 → 첫 라인으로 복원)" and

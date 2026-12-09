@@ -237,17 +237,20 @@ export async function saveKanbanSnapshot(
 
     try {
       while (queuedJob !== null) {
-        const targetJob = queuedJob;
+        const targetJob: QueuedSaveJob = queuedJob;
         queuedJob = null;
         try {
           const outcome = await writeSingleSnapshotToDb(targetJob);
           memoryFallbackData = outcome.persistedSnapshot;
-          // If another local edit queued while this tx was running, advance its base to what actually landed on disk
+          // `nextPending.snapshot` was derived in this tab's reducer from `targetJob.snapshot` (not from
+          // `outcome.persistedSnapshot`, which may include sibling-tab additions). Setting `baseSnapshot`
+          // to `targetJob.snapshot` ensures the next iteration diffs `targetJob.snapshot -> nextPending.snapshot`
+          // cleanly onto `outcome.persistedSnapshot` without treating sibling-tab entities as local deletions.
           const nextPending = queuedJob as QueuedSaveJob | null;
           if (nextPending !== null && !nextPending.forceOverwrite) {
             queuedJob = {
               ...nextPending,
-              baseSnapshot: outcome.persistedSnapshot,
+              baseSnapshot: targetJob.snapshot,
             };
           }
           lastResult = {
@@ -258,6 +261,13 @@ export async function saveKanbanSnapshot(
           };
         } catch (err) {
           cachedDbPromise = null;
+          const nextPending = queuedJob as QueuedSaveJob | null;
+          if (nextPending !== null && !nextPending.forceOverwrite) {
+            queuedJob = {
+              ...nextPending,
+              baseSnapshot: targetJob.baseSnapshot,
+            };
+          }
           lastResult = {
             ok: false,
             errorMessage: describeStorageWriteError(err),

@@ -38,6 +38,7 @@ export function OnboardingTutorial() {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const cardBoxRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasTutorialOpenRef = useRef(false);
 
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<RectBox | null>(null);
@@ -130,18 +131,24 @@ export function OnboardingTutorial() {
     closeCardModal,
   ]);
 
-  // Keep tutorial `<dialog>` as the topmost modal dialog in the browser top layer
-  // even after a previewed lower `<dialog>` (such as CardDetailModal) calls `showModal()`.
+  // Keep tutorial `<dialog>` mounted and as the topmost modal dialog in the browser top layer
+  // even after a previewed lower `<dialog>` (such as CardDetailModal) calls `showModal()`,
+  // and cleanly run `dialog.close()` on close/unmount so native focus restoration succeeds.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (!isTutorialOpen) {
+      wasTutorialOpenRef.current = false;
       if (dialog.open) {
         dialog.close();
       }
       return;
     }
+
+    const justOpened = !wasTutorialOpenRef.current;
+    wasTutorialOpenRef.current = true;
+    let repromoted = false;
 
     if (!dialog.open) {
       dialog.showModal();
@@ -149,10 +156,25 @@ export function OnboardingTutorial() {
       // CardDetailModal just opened via showModal(); re-promote tutorial dialog above it
       dialog.close();
       dialog.showModal();
+      repromoted = true;
     }
 
-    primaryBtnRef.current?.focus();
-  }, [isTutorialOpen, stepIndex, activeCardId, activeView]);
+    if (
+      justOpened ||
+      (repromoted && !dialog.contains(document.activeElement))
+    ) {
+      primaryBtnRef.current?.focus();
+    }
+  }, [isTutorialOpen, activeCardId, activeView]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    return () => {
+      if (dialog?.open) {
+        dialog.close();
+      }
+    };
+  }, []);
 
   const measureTarget = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -195,16 +217,59 @@ export function OnboardingTutorial() {
     const timer1 = window.setTimeout(measureTarget, 30);
     const timer2 = window.setTimeout(measureTarget, 140);
 
+    let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
+
+    const bindTargetResizeObserver = () => {
+      if (typeof ResizeObserver !== 'function' || !currentStep.targetSelector) {
+        return;
+      }
+      const el = document.querySelector(currentStep.targetSelector);
+      if (el) {
+        resizeObserver?.disconnect();
+        resizeObserver = new ResizeObserver(() => {
+          measureTarget();
+        });
+        resizeObserver.observe(el);
+      }
+    };
+
+    bindTargetResizeObserver();
+
+    if (
+      typeof MutationObserver === 'function' &&
+      currentStep.targetSelector &&
+      typeof document !== 'undefined'
+    ) {
+      mutationObserver = new MutationObserver(() => {
+        bindTargetResizeObserver();
+        measureTarget();
+      });
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+    }
+
     window.addEventListener('resize', measureTarget);
     window.addEventListener('scroll', measureTarget, true);
 
     return () => {
       window.clearTimeout(timer1);
       window.clearTimeout(timer2);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       window.removeEventListener('resize', measureTarget);
       window.removeEventListener('scroll', measureTarget, true);
     };
-  }, [isTutorialOpen, stepIndex, activeView, activeCardId, measureTarget]);
+  }, [
+    isTutorialOpen,
+    stepIndex,
+    activeView,
+    activeCardId,
+    currentStep.targetSelector,
+    measureTarget,
+  ]);
 
   const handleNext = useCallback(() => {
     if (isLastStep) {
@@ -237,27 +302,27 @@ export function OnboardingTutorial() {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isTutorialOpen, isFirstStep, handleNext, handlePrev, dismissTutorial]);
 
-  if (!isTutorialOpen) {
-    return null;
-  }
-
-  const coachmarkPos = computeCoachmarkPosition(
-    targetRect,
-    viewport,
-    { width: CARD_WIDTH, height: measuredCardHeight },
-    currentStep.placement,
-  );
+  const coachmarkPos = isTutorialOpen
+    ? computeCoachmarkPosition(
+        targetRect,
+        viewport,
+        { width: CARD_WIDTH, height: measuredCardHeight },
+        currentStep.placement,
+      )
+    : { top: 16, left: 16 };
 
   return (
     <dialog
       ref={dialogRef}
-      aria-labelledby={titleId}
+      aria-labelledby={isTutorialOpen ? titleId : undefined}
       onCancel={(e) => {
         e.preventDefault();
         dismissTutorial();
       }}
       className="tutorial-dialog fixed inset-0 z-[9999] m-0 h-screen max-h-none w-screen max-w-none border-0 bg-transparent p-0 text-slate-900 outline-none open:block"
     >
+      {isTutorialOpen ? (
+        <>
       {/* Dimmed Backdrop / Spotlight Cutout */}
       {targetRect ? (
         <div
@@ -391,6 +456,8 @@ export function OnboardingTutorial() {
           </div>
         </div>
       </div>
+        </>
+      ) : null}
     </dialog>
   );
 }

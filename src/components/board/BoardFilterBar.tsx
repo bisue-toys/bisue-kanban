@@ -61,24 +61,29 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
 
   useEffect(() => {
     if (!openDropdown) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
+    const handleOutside = (e: PointerEvent | MouseEvent) => {
+      const activeBox =
+        openDropdown === 'schedule'
+          ? scheduleBoxRef.current
+          : tagsBoxRef.current;
+      if (activeBox && !activeBox.contains(e.target as Node)) {
         setOpenDropdown(null);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('pointerdown', handleOutside);
     };
   }, [openDropdown]);
 
+  // Only dismiss on blur when keyboard focus explicitly moves to another element outside the popover.
+  // When `e.relatedTarget` is `null` (native `<input type="date">` browser calendar picker, scrollbar drag,
+  // or clicking non-focusable padding inside the popover), keep the popover open; outside clicks are handled above.
   const handleScheduleBlur = (e: ReactFocusEvent<HTMLDivElement>) => {
     if (
       openDropdown === 'schedule' &&
-      !e.currentTarget.contains(e.relatedTarget as Node | null)
+      e.relatedTarget !== null &&
+      !e.currentTarget.contains(e.relatedTarget as Node)
     ) {
       setOpenDropdown(null);
     }
@@ -87,7 +92,8 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
   const handleTagsBlur = (e: ReactFocusEvent<HTMLDivElement>) => {
     if (
       openDropdown === 'tags' &&
-      !e.currentTarget.contains(e.relatedTarget as Node | null)
+      e.relatedTarget !== null &&
+      !e.currentTarget.contains(e.relatedTarget as Node)
     ) {
       setOpenDropdown(null);
     }
@@ -119,9 +125,28 @@ export function BoardFilterBar({ board }: BoardFilterBarProps) {
     return availableTags.filter((t) => selectedSet.has(t.id));
   }, [availableTags, boardFilter.selectedTagIds]);
 
-  const currentScheduleLabel =
-    SCHEDULE_OPTIONS.find((opt) => opt.value === boardFilter.scheduleMode)
-      ?.label ?? '전체';
+  const currentScheduleLabel = useMemo(() => {
+    if (boardFilter.scheduleMode === 'custom_range') {
+      const start = boardFilter.customRangeStart
+        ? boardFilter.customRangeStart.replace(/-/g, '.')
+        : '';
+      const end = boardFilter.customRangeEnd
+        ? boardFilter.customRangeEnd.replace(/-/g, '.')
+        : '';
+      if (start && end) return `${start} ~ ${end}`;
+      if (start) return `${start} ~`;
+      if (end) return `~ ${end}`;
+      return '특정 기간';
+    }
+    return (
+      SCHEDULE_OPTIONS.find((opt) => opt.value === boardFilter.scheduleMode)
+        ?.label ?? '전체'
+    );
+  }, [
+    boardFilter.scheduleMode,
+    boardFilter.customRangeStart,
+    boardFilter.customRangeEnd,
+  ]);
 
   const tagSummaryText = useMemo(() => {
     if (selectedTags.length === 0) return '태그: 전체';
