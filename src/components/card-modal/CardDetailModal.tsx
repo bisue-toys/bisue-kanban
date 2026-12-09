@@ -431,11 +431,11 @@ export function CardDetailModal() {
         </div>
 
         {/* 2-Column Body: Spacious WYSIWYG Editor Left + Properties & Checklists Right */}
-        <div className="grid max-h-[calc(90dvh-4.25rem)] grid-cols-1 overflow-y-auto lg:min-h-[min(560px,calc(90dvh-4.25rem))] lg:grid-cols-[1.45fr_1fr] lg:overflow-hidden">
+        <div className="grid min-h-0 flex-1 max-h-[calc(90dvh-4.25rem)] grid-cols-1 overflow-y-auto lg:h-[min(780px,calc(90dvh-4.25rem))] lg:min-h-[min(560px,calc(90dvh-4.25rem))] lg:grid-cols-[1.45fr_1fr] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
           {/* Left Main Column: Large WYSIWYG Markdown Editor */}
           <div
             data-tour="card-modal-editor"
-            className="flex flex-col border-b border-slate-200 bg-white p-5 lg:overflow-hidden lg:border-r lg:border-b-0 lg:px-6"
+            className="flex min-h-0 flex-col border-b border-slate-200 bg-white p-5 lg:overflow-hidden lg:border-r lg:border-b-0 lg:px-6"
           >
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold text-slate-600">
@@ -468,7 +468,7 @@ export function CardDetailModal() {
           </div>
 
           {/* Right Column: Tags, Target Schedule, Grouped Checklists, Separated Bottom Delete */}
-          <div className="flex flex-col gap-3.5 bg-slate-50/90 p-5 lg:overflow-y-auto">
+          <div className="flex min-h-0 flex-col gap-3.5 bg-slate-50/90 p-5 lg:overflow-y-auto">
             {/* 1. Tags Section */}
             <div className="rounded-xl border border-slate-200 bg-white p-3.25 shadow-2xs">
               <div className="mb-2 flex items-center justify-between">
@@ -708,7 +708,7 @@ export function CardDetailModal() {
                     }}
                     className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.25 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
                   />
-                  <span className="text-xs font-semibold text-slate-400">
+                  <span className="text-xs font-semibold text-slate-500">
                     ~
                   </span>
                   <input

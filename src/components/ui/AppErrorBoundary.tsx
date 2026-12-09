@@ -5,6 +5,7 @@ import { getTodayLocalIso } from '../../domain/filterRules';
 import {
   clearStoredFileHandle,
   loadKanbanSnapshot,
+  loadQuarantineSnapshot,
   saveKanbanSnapshot,
 } from '../../infrastructure/indexedDbRepository';
 import { createInitialKanbanData } from '../../domain/seed';
@@ -44,10 +45,15 @@ export class AppErrorBoundary extends Component<
 
   private handleExportRawSnapshot = async (): Promise<void> => {
     try {
-      const snapshot = await loadKanbanSnapshot();
-      const payload = snapshot
-        ? createBackupEnvelope(snapshot)
-        : { exportedAt: new Date().toISOString(), raw: null };
+      const [snapshot, quarantined] = await Promise.all([
+        loadKanbanSnapshot(),
+        loadQuarantineSnapshot(),
+      ]);
+      const payload = quarantined
+        ? { exportedAt: new Date().toISOString(), quarantined, current: snapshot }
+        : snapshot
+          ? createBackupEnvelope(snapshot)
+          : { exportedAt: new Date().toISOString(), raw: null };
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: 'application/json',
       });

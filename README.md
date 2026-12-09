@@ -37,6 +37,16 @@ npm run test
 npm run build
 ```
 
+## 자동화 테스트 스위트 구성 (`src/**/*.test.{ts,tsx}`)
+
+- `src/App.integration.test.tsx`: `jsdom` + `fake-indexeddb` + `BroadcastChannel` 기반 UI 통합 테스트 (첫 방문 튜토리얼·초기 설정 분리 흐름, 멀티 탭 미저장 오버레이 보존, IndexedDB 오류 경고 및 손상 복구 시 로컬 백업 파일 보호, 모달/팝오버/위지윅 에디터/중첩 다이얼로그 상호작용)
+- `src/state/kanbanReducer.test.ts`: 리듀서 액션 전반(태그 유효 범위 필터링, 카드 복제, 보관·라인 삭제 후 복원, 초기 설정 적용, 스냅샷 부분 복구 `salvageKanbanSnapshotFromStorage`) 검증
+- `src/domain/kanbanDomain.test.ts`: 태그 스코프·WCAG 4.5:1 명도 대비, 6종 일정·검색 필터, 드래그 앤 드롭 순서 규칙, 초기 워크스페이스 상태 판별 검증
+- `src/domain/snapshotMerge.test.ts`: 멀티 탭 동시 쓰기 원자적 병합, 동일 라인 내 순서(`.order`) 이동 시 필드 보존 및 삭제 부활 방지 검증
+- `src/infrastructure/htmlSanitizer.test.ts`: TipTap ↔ GFM 마크다운 표·코드블록·외부 이미지 왕복 직렬화, Turndown 이스케이프 검색 정합성, `DOMPurify` XSS 방어 검증
+- `src/infrastructure/localFileSync.test.ts`: `File System Access API` 디바운스 자동 기록, 연속 쓰기 드레인 루프, 취소·연결 해제 검증
+- `src/domain/urlRouter.test.ts`, `src/domain/tutorialSteps.test.ts`, `src/App.test.ts`: 해시 라우팅, 코치마크 뷰포트 배치, 백업 JSON 스키마·CommonMark 백틱/ReDoS 보안 검증
+
 ## 정적 호스팅 배포 (`VITE_BASE_PATH`)
 
 서브 경로(예: `https://<user>.github.io/bisue-kanban/`)에 배포할 때는 `VITE_BASE_PATH` 환경 변수를 지정해 빌드합니다. (`.github/workflows/deploy.yml`에서 자동 설정됨)

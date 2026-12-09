@@ -50,6 +50,7 @@ const ALLOWED_MARKDOWN_HTML_ATTRIBUTES = [
   'title',
   'colspan',
   'rowspan',
+  'start',
   'class',
   'align',
   'style',
@@ -102,6 +103,19 @@ function ensureDomPurifyHooks(): void {
         const span = Number.parseInt(data.attrValue.trim(), 10);
         if (Number.isInteger(span) && span >= 1 && span <= 50) {
           data.attrValue = String(span);
+          data.forceKeepAttr = true;
+          return;
+        }
+      }
+      data.keepAttr = false;
+      return;
+    }
+
+    if (data.attrName === 'start') {
+      if (node.nodeName === 'OL') {
+        const startNum = Number.parseInt(data.attrValue.trim(), 10);
+        if (Number.isInteger(startNum) && startNum >= 1 && startNum <= 99999) {
+          data.attrValue = String(startNum);
           data.forceKeepAttr = true;
           return;
         }

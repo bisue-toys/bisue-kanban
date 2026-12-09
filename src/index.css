@@ -415,7 +415,7 @@ dialog.tutorial-dialog::backdrop {
 
 [focusgroup~="menu"].kb-menu-group .kb-menu-hint {
   margin-inline-start: auto;
-  color: #94a3b8;
+  color: #64748b;
   font-size: 0.85rem;
   line-height: 1;
 }
@@ -573,6 +573,7 @@ dialog.tutorial-dialog::backdrop {
   padding: 0.45rem 0.65rem;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: break-word;
 }
 
 .tiptap-editor .ProseMirror th {

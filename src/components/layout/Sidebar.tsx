@@ -88,7 +88,7 @@ export function Sidebar() {
     ) {
       return;
     }
-    const mql = window.matchMedia('(max-width: 767px)');
+    const mql = window.matchMedia('(max-width: 767.98px)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
       setIsNarrowViewport(event.matches);
     };

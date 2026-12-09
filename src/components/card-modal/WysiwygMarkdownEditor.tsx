@@ -227,7 +227,7 @@ export function WysiwygMarkdownEditor({
 
   if (!editor) {
     return (
-      <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-400">
+      <div className="flex flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
         에디터를 초기화하는 중...
       </div>
     );
@@ -396,7 +396,7 @@ export function WysiwygMarkdownEditor({
   const isLinkActive = editor.isActive('link');
 
   return (
-    <div className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xs focus-within:border-indigo-400">
+    <div className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-2xs focus-within:border-indigo-400 lg:min-h-0">
       {/* Formatting Toolbar */}
       <div
         ref={toolbarRef}

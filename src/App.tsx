@@ -45,7 +45,7 @@ function KanbanWorkspaceShell() {
     ) {
       return;
     }
-    const mql = window.matchMedia('(max-width: 767px)');
+    const mql = window.matchMedia('(max-width: 767.98px)');
     const handleMediaChange = (event: MediaQueryListEvent) => {
       setIsNarrowViewport(event.matches);
       // Auto-collapse when crossing into mobile viewport so narrowing a desktop window never slams a modal drawer over `<main inert>`

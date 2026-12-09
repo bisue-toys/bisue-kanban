@@ -201,8 +201,8 @@ export function resetInitialSetupCompletion(
 }
 
 export function isPristineInitialWorkspace(data: {
-  readonly workspaces: readonly unknown[];
-  readonly boards: readonly unknown[];
+  readonly workspaces: readonly { readonly name?: string }[];
+  readonly boards: readonly { readonly name?: string }[];
   readonly lines?: readonly { readonly title: string; readonly order: number }[];
   readonly cards: readonly unknown[];
   readonly tags: readonly unknown[];
@@ -213,6 +213,16 @@ export function isPristineInitialWorkspace(data: {
     data.cards.length !== 0 ||
     data.tags.length !== 0
   ) {
+    return false;
+  }
+
+  const wsName = data.workspaces[0]?.name;
+  if (wsName !== undefined && wsName !== '내 워크스페이스') {
+    return false;
+  }
+
+  const bdName = data.boards[0]?.name;
+  if (bdName !== undefined && bdName !== '기본 칸반 보드') {
     return false;
   }
 

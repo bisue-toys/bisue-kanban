@@ -543,6 +543,12 @@ export function kanbanReducer(
         }
       }
 
+      const parentBoard = state.boards.find((b) => b.id === existing.boardId);
+      const tagMap =
+        action.patch.tagIds !== undefined
+          ? new Map(state.tags.map((t) => [t.id, t]))
+          : null;
+
       return {
         ...state,
         cards: nextCards.map((card) => {
@@ -557,8 +563,18 @@ export function kanbanReducer(
               ? stripBase64ImagesFromMarkdown(action.patch.contentMarkdown)
               : card.contentMarkdown;
           const nextTagIds =
-            action.patch.tagIds !== undefined
-              ? [...new Set(action.patch.tagIds)]
+            action.patch.tagIds !== undefined && tagMap && parentBoard
+              ? [...new Set(action.patch.tagIds)].filter((tid) => {
+                  const tag = tagMap.get(tid);
+                  return Boolean(
+                    tag &&
+                      isTagApplicableToBoard(
+                        tag,
+                        parentBoard.workspaceId,
+                        card.boardId,
+                      ),
+                  );
+                })
               : card.tagIds;
           const nextSchedule =
             action.patch.targetSchedule !== undefined

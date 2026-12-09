@@ -17,9 +17,11 @@ import {
   Plus,
   Sparkles,
   Tag as TagIcon,
+  Upload,
   Wand2,
   X,
 } from 'lucide-react';
+import { validateAndParseBackupJson } from '../../domain/backupSchema';
 import { createId } from '../../domain/id';
 import {
   BOARD_NAME_SUGGESTIONS,
@@ -91,7 +93,12 @@ export function InitialSetupWizard() {
     isInitialSetupOpen,
     dismissInitialSetup,
     completeInitialSetup,
+    replaceAllDataAuthoritatively,
+    resetBoardFilter,
   } = useKanban();
+
+  const quickImportInputRef = useRef<HTMLInputElement | null>(null);
+  const [quickImportError, setQuickImportError] = useState<string | null>(null);
 
   const dialogTitleId = useId();
   const wsInputId = useId();
@@ -519,16 +526,60 @@ export function InitialSetupWizard() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={dismissInitialSetup}
-          title="초기 데이터 설정 건너뛰기"
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.75 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50"
-        >
-          <span>초기 설정 건너뛰기</span>
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            ref={quickImportInputRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="기존 백업 JSON 파일 선택"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setQuickImportError(null);
+              void file.text().then((raw) => {
+                const parsed = validateAndParseBackupJson(raw);
+                if (!parsed.ok) {
+                  setQuickImportError(parsed.error);
+                  return;
+                }
+                replaceAllDataAuthoritatively(parsed.data);
+                resetBoardFilter();
+                dismissInitialSetup();
+              });
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => quickImportInputRef.current?.click()}
+            title="백업해 둔 JSON 파일로 즉시 복원"
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.75 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>기존 백업 JSON 불러오기</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={dismissInitialSetup}
+            title="초기 데이터 설정 건너뛰기"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.75 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50"
+          >
+            <span>초기 설정 건너뛰기</span>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
+
+      {quickImportError ? (
+        <div
+          role="alert"
+          className="border-b border-red-200 bg-red-50 px-6 py-2 text-xs font-semibold text-red-700"
+        >
+          백업 복원 실패: {quickImportError}
+        </div>
+      ) : null}
 
       {/* Multi-Step Accessible Progress Nav */}
       <nav
@@ -1291,7 +1342,7 @@ export function InitialSetupWizard() {
                             )
                           }
                           aria-label={`${sc.title} 시작 카드 제외`}
-                          className="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600"
+                          className="shrink-0 rounded p-1 text-slate-500 hover:bg-white hover:text-red-600"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>

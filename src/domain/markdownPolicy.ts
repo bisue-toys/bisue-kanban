@@ -25,6 +25,7 @@ const FORBIDDEN_VOID_TAGS = new Set([
 const URL_BEARING_ATTRS = new Set([
   'href',
   'src',
+  'srcset',
   'action',
   'poster',
   'background',
@@ -262,6 +263,15 @@ function isDangerousUriScheme(raw: string): boolean {
     normalized.startsWith('data:') ||
     normalized.startsWith('file:')
   );
+}
+
+function isDangerousSrcset(raw: string): boolean {
+  return raw
+    .split(',')
+    .some((candidate) => {
+      const firstUrlToken = candidate.trim().split(/\s+/)[0] ?? '';
+      return !firstUrlToken || !isAllowedExternalImgSrc(firstUrlToken);
+    });
 }
 
 function isAllowedExternalImgSrc(raw: string): boolean {
@@ -538,12 +548,17 @@ function scanAndSanitizeHtmlInSegment(
     if (mode === 'strip-base64-only') {
       if (!isClosingTag && lowerTag === 'img') {
         const { attrs } = parseHtmlTagAttributes(input.slice(p, tagEnd));
-        const hasBase64Src = attrs.some(
-          (a) =>
-            a.name.toLowerCase() === 'src' &&
-            a.rawValue !== null &&
-            normalizeUriForSchemeCheck(a.rawValue).startsWith('data:'),
-        );
+        const hasBase64Src = attrs.some((a) => {
+          const lowerName = a.name.toLowerCase();
+          if (a.rawValue === null) return false;
+          if (lowerName === 'src') {
+            return normalizeUriForSchemeCheck(a.rawValue).startsWith('data:');
+          }
+          if (lowerName === 'srcset') {
+            return normalizeUriForSchemeCheck(a.rawValue).includes('data:');
+          }
+          return false;
+        });
         if (hasBase64Src) {
           i = tagEnd + 1;
           continue;
@@ -608,7 +623,10 @@ function scanAndSanitizeHtmlInSegment(
       }
 
       if (URL_BEARING_ATTRS.has(lowerAttr)) {
-        if (attr.rawValue === null || isDangerousUriScheme(attr.rawValue)) {
+        if (attr.rawValue === null) continue;
+        if (lowerAttr === 'srcset') {
+          if (isDangerousSrcset(attr.rawValue)) continue;
+        } else if (isDangerousUriScheme(attr.rawValue)) {
           continue;
         }
       }
@@ -666,7 +684,7 @@ function sanitizeMarkdownLinksInSegment(segment: string): string {
   return (
     segment
       .replace(
-        /(!?\[(?:\\.|[^[\]\\\n]|\[[^[\]\\\n]*\])*\])\(\s*<?((?:[^)\s>()\n]|\([^)\n]*\))+)>?(?:\s+["'][^"'\n]*["'])?\s*\)/g,
+        /(!?\[(?:\\.|[^[\]\\]|\[(?:\\.|[^[\]\\])*\])*\])\(\s*<?((?:[^)\s>()\n]|\([^)\n]*\))+)>?(?:\s+["'][^"'\n]*["'])?\s*\)/g,
         (full, label: string, dest: string) =>
           isDangerousUriScheme(dest) ? label : full,
       )

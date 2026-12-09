@@ -311,8 +311,8 @@ export const KanbanLine = memo(function KanbanLine({
           </div>
         </div>
 
-        {/* Cards List Body */}
-        <div className="flex flex-1 flex-col gap-2.25 overflow-y-auto px-2.5 pb-2.5">
+        {/* Cards List Body — `min-h-36` ensures even empty columns maintain a generous cross-line drop target */}
+        <div className="flex min-h-36 flex-1 flex-col gap-2.25 overflow-y-auto px-2.5 pb-2.5">
           {isCreatingCard ? (
             <div className="kb-surface-enter flex flex-col gap-1.5 rounded-xl border-2 border-indigo-600 bg-white p-2.75 shadow-sm ring-3 ring-indigo-500/15">
               <InlineTextInput
@@ -353,6 +353,10 @@ export const KanbanLine = memo(function KanbanLine({
           {isFilterActive && visibleCards.length === 0 && !isCreatingCard ? (
             <div className="rounded-lg border border-dashed border-slate-300/90 bg-white/65 px-3 py-5 text-center text-xs leading-relaxed text-slate-500">
               필터 조건에 일치하는 카드 없음
+            </div>
+          ) : !isFilterActive && visibleCards.length === 0 && !isCreatingCard ? (
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200/90 bg-white/45 px-3 py-6 text-center text-[11.5px] font-medium text-slate-500">
+              + 버튼 또는 드래그하여 카드를 추가하세요
             </div>
           ) : null}
         </div>

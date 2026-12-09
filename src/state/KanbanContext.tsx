@@ -14,11 +14,12 @@ import {
 } from '../domain/filterRules';
 import {
   createBackupEnvelope,
-  validateAndParseBackupJson,
+  salvageKanbanSnapshotFromStorage,
 } from '../domain/backupSchema';
 import { createId } from '../domain/id';
 import {
   hasCompletedInitialSetup,
+  INITIAL_SETUP_COMPLETED_STORAGE_KEY,
   isPristineInitialWorkspace,
   markInitialSetupCompleted,
   requiresResetBeforeManualInitialSetup,
@@ -53,9 +54,11 @@ import {
   loadKanbanSnapshot,
   loadStoredFileHandle,
   saveKanbanSnapshot,
+  saveQuarantineSnapshot,
   saveStoredFileHandle,
   waitForPendingSnapshotWrites,
 } from '../infrastructure/indexedDbRepository';
+import { isTagApplicableToBoard } from '../domain/tagRules';
 import {
   createLocalFileAutoWriter,
   isLocalFileSyncSupported,
@@ -310,29 +313,25 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
       if (cancelled) return;
 
       let actualData: KanbanData;
-      let shouldReconnectAndSyncFileHandle = false;
+      let shouldReconnectFileHandle = false;
+      let shouldSyncSalvagedToFile = false;
       if (stored) {
-        let validatedStored: KanbanData | null = null;
-        try {
-          const parsed = validateAndParseBackupJson(
-            JSON.stringify(createBackupEnvelope(stored)),
-          );
-          if (parsed.ok) {
-            validatedStored = parsed.data;
+        const check = salvageKanbanSnapshotFromStorage(stored);
+        if (check.status === 'valid' || check.status === 'salvaged') {
+          actualData = check.data;
+          shouldReconnectFileHandle = true;
+          shouldSyncSalvagedToFile = check.status === 'salvaged';
+          dataRef.current = check.data;
+          lastRemoteSnapshotRef.current = check.data;
+          lastSyncedBaseRef.current = check.data;
+          rawDispatch({ type: 'REPLACE_ALL_DATA', data: check.data });
+          if (check.status === 'salvaged') {
+            await saveKanbanSnapshot(check.data, { forceOverwrite: true });
           }
-        } catch {
-          validatedStored = null;
-        }
-
-        if (validatedStored) {
-          actualData = validatedStored;
-          shouldReconnectAndSyncFileHandle = true;
-          dataRef.current = validatedStored;
-          lastRemoteSnapshotRef.current = validatedStored;
-          lastSyncedBaseRef.current = validatedStored;
-          rawDispatch({ type: 'REPLACE_ALL_DATA', data: validatedStored });
         } else {
-          // Unlink any stored local file handle FIRST so the empty recovery seed can NEVER overwrite the user's `.json` backup file on disk
+          // Quarantine the raw unparseable payload in IndexedDB AND unlink any stored local file handle FIRST
+          // so neither IndexedDB forensic data nor the user's `.json` backup file on disk is overwritten
+          await saveQuarantineSnapshot(stored);
           clearLocalFileHandleInMemory();
           await clearStoredFileHandle();
           tabSyncRef.current?.notifyFileSyncUnlinked();
@@ -345,7 +344,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           rawDispatch({ type: 'REPLACE_ALL_DATA', data: recoveredSeed });
           setStorageStatus('error');
           setStorageErrorMessage(
-            '손상된 브라우저 로컬 데이터가 감지되어 안전한 기본 보드로 복구되었습니다(연결된 로컬 백업 파일은 보호를 위해 연결 해제됨). 백업 JSON 파일이 있다면 JSON 가져오기로 복원해 주세요.',
+            '손상된 브라우저 로컬 데이터가 감지되어 원본을 격리 보관하고 안전한 기본 보드로 복구되었습니다(연결된 로컬 백업 파일은 보호를 위해 연결 해제됨). 백업 JSON 파일이 있다면 JSON 가져오기로 복원해 주세요.',
           );
         }
       } else {
@@ -394,14 +393,14 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
         setIsInitialSetupOpen(true);
       }
 
-      if (shouldReconnectAndSyncFileHandle) {
-        await refreshStoredFileHandleFromDb(true);
+      if (shouldReconnectFileHandle) {
+        await refreshStoredFileHandleFromDb(shouldSyncSalvagedToFile);
       }
     }
 
     void hydrate();
 
-    const syncController = createTabSyncController((eventType) => {
+    const syncController = createTabSyncController((eventType, meta) => {
       if (eventType === 'FILE_SYNC_LINKED') {
         void refreshStoredFileHandleFromDb();
         return;
@@ -456,6 +455,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           .then(() => loadKanbanSnapshot())
           .then((latest) => {
             if (cancelled || !latest) return;
+            dataRef.current = latest;
             lastRemoteSnapshotRef.current = latest;
             lastSyncedBaseRef.current = latest;
             setPreferredBoardId(latest.boards[0]?.id ?? null);
@@ -480,7 +480,12 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           dataRef.current = merged;
           if (!hasLocalOverlay) {
             lastRemoteSnapshotRef.current = merged;
-            if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
+            // Only write from this passive tab if the sender tab did not already sync the linked file
+            if (
+              !meta?.fileSyncedBySender &&
+              activeFileHandleRef.current &&
+              isFileSyncGrantedRef.current
+            ) {
               autoFileWriterRef.current?.scheduleWrite(
                 activeFileHandleRef.current,
                 merged,
@@ -492,12 +497,24 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     });
     tabSyncRef.current = syncController;
 
+    const handleCrossTabSetupStorage = (e: StorageEvent) => {
+      if (e.key === INITIAL_SETUP_COMPLETED_STORAGE_KEY || e.key === null) {
+        setIsInitialSetupCompleted(hasCompletedInitialSetup());
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleCrossTabSetupStorage);
+    }
+
     return () => {
       cancelled = true;
       isMountedRef.current = false;
       syncController.dispose();
       tabSyncRef.current = null;
       autoFileWriterRef.current?.cancelPending();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', handleCrossTabSetupStorage);
+      }
     };
   }, [initialPrefs.activeBoardId]);
 
@@ -598,7 +615,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
           }
         }
 
-        tabSyncRef.current?.notifyDataSaved();
+        if (seq === saveSeqRef.current || result.mergedWithDisk) {
+          tabSyncRef.current?.notifyDataSaved(
+            Boolean(
+              activeFileHandleRef.current && isFileSyncGrantedRef.current,
+            ),
+          );
+        }
       });
 
       if (activeFileHandleRef.current && isFileSyncGrantedRef.current) {
@@ -1007,6 +1030,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     openedCardViaPushRef.current = false;
     returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
+    dataRef.current = freshSeed;
     lastRemoteSnapshotRef.current = freshSeed;
     lastSyncedBaseRef.current = freshSeed;
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
@@ -1070,6 +1094,7 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     openedCardViaPushRef.current = false;
     returnCardIdFromTagsRef.current = null;
     nextHistoryModeRef.current = 'replace';
+    dataRef.current = freshSeed;
     lastRemoteSnapshotRef.current = freshSeed;
     lastSyncedBaseRef.current = freshSeed;
     rawDispatch({ type: 'REPLACE_ALL_DATA', data: freshSeed });
@@ -1167,6 +1192,13 @@ export function KanbanProvider({ children }: { readonly children: ReactNode }) {
     if (!target) return;
 
     const hasTag = target.tagIds.includes(tagId);
+    if (!hasTag) {
+      const board = dataRef.current.boards.find((b) => b.id === target.boardId);
+      const tag = dataRef.current.tags.find((t) => t.id === tagId);
+      if (!board || !tag || !isTagApplicableToBoard(tag, board.workspaceId, board.id)) {
+        return;
+      }
+    }
     const nextTagIds = hasTag
       ? target.tagIds.filter((id) => id !== tagId)
       : [...target.tagIds, tagId];

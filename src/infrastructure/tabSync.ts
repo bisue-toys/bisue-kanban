@@ -15,10 +15,11 @@ interface SyncMessage {
   readonly senderTabId: string;
   readonly type: TabSyncEventType;
   readonly updatedAt: number;
+  readonly fileSyncedBySender?: boolean;
 }
 
 export interface TabSyncController {
-  readonly notifyDataSaved: () => void;
+  readonly notifyDataSaved: (fileSyncedBySender?: boolean) => void;
   readonly notifyDataReplaced: () => void;
   readonly notifyFileSyncLinked: () => void;
   readonly notifyFileSyncUnlinked: () => void;
@@ -27,7 +28,10 @@ export interface TabSyncController {
 }
 
 export function createTabSyncController(
-  onRemoteEvent: (type: TabSyncEventType) => void,
+  onRemoteEvent: (
+    type: TabSyncEventType,
+    meta?: { readonly fileSyncedBySender: boolean },
+  ) => void,
 ): TabSyncController {
   const tabId = createId('tab');
   const seenEventIds = new Set<string>();
@@ -64,7 +68,9 @@ export function createTabSyncController(
         : 'DATA_SAVED';
 
     if (!rememberEventId(payload.eventId)) return;
-    onRemoteEvent(eventType);
+    onRemoteEvent(eventType, {
+      fileSyncedBySender: Boolean(payload.fileSyncedBySender),
+    });
   };
 
   const channel =
@@ -92,13 +98,17 @@ export function createTabSyncController(
     window.addEventListener('storage', handleWindowStorage);
   }
 
-  const broadcast = (type: TabSyncEventType) => {
+  const broadcast = (
+    type: TabSyncEventType,
+    fileSyncedBySender = false,
+  ) => {
     if (disposed) return;
     const msg: SyncMessage = {
       eventId: createId('evt'),
       senderTabId: tabId,
       type,
       updatedAt: Date.now(),
+      ...(fileSyncedBySender ? { fileSyncedBySender: true } : {}),
     };
     rememberEventId(msg.eventId);
 
@@ -118,7 +128,8 @@ export function createTabSyncController(
   };
 
   return {
-    notifyDataSaved: () => broadcast('DATA_SAVED'),
+    notifyDataSaved: (fileSyncedBySender = false) =>
+      broadcast('DATA_SAVED', fileSyncedBySender),
     notifyDataReplaced: () => broadcast('DATA_REPLACED'),
     notifyFileSyncLinked: () => broadcast('FILE_SYNC_LINKED'),
     notifyFileSyncUnlinked: () => broadcast('FILE_SYNC_UNLINKED'),

@@ -9,6 +9,7 @@ const DB_NAME = 'bisue-kanban-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'kanban_snapshots';
 const PRIMARY_RECORD_KEY = 'bisue-kanban:v1:snapshot';
+const QUARANTINE_RECORD_KEY = 'bisue-kanban:v1:quarantine-snapshot';
 const LOCAL_FILE_HANDLE_KEY = 'bisue-kanban:v1:local-file-handle';
 
 export interface SaveSnapshotOptions {
@@ -348,5 +349,40 @@ export async function clearStoredFileHandle(): Promise<void> {
     });
   } catch {
     // Ignore restricted storage failure
+  }
+}
+
+export async function saveQuarantineSnapshot(rawPayload: unknown): Promise<void> {
+  try {
+    const db = await getKanbanDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(
+        { quarantinedAt: new Date().toISOString(), payload: rawPayload },
+        QUARANTINE_RECORD_KEY,
+      );
+      tx.oncomplete = () => resolve();
+      tx.onerror = () =>
+        reject(tx.error ?? new Error('Failed to save quarantine snapshot.'));
+    });
+  } catch {
+    // Ignore restricted storage failure
+  }
+}
+
+export async function loadQuarantineSnapshot(): Promise<unknown> {
+  try {
+    const db = await getKanbanDatabase();
+    return await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(QUARANTINE_RECORD_KEY);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () =>
+        reject(req.error ?? new Error('Failed to read quarantine snapshot.'));
+    });
+  } catch {
+    return null;
   }
 }

@@ -556,10 +556,10 @@ export function TagManagementView() {
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Scope Picker */}
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 max-w-full items-center gap-2">
               <label
                 htmlFor="tag-scope-select"
-                className="text-xs font-bold text-slate-700"
+                className="shrink-0 text-xs font-bold text-slate-700"
               >
                 적용 범위
               </label>
@@ -567,7 +567,7 @@ export function TagManagementView() {
                 id="tag-scope-select"
                 value={currentScopeEncoded}
                 onChange={(e) => handleScopeSelectChange(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="min-w-0 max-w-full truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
               >
                 <option value="global">전역 태그 (모든 워크스페이스·보드)</option>
                 {orderedWorkspaces.length > 0 ? (
@@ -823,16 +823,23 @@ export function TagManagementView() {
                 {orderedBoards.length === 0 ? (
                   <option value="">보드 없음</option>
                 ) : (
-                  orderedBoards.map((bd) => {
-                    const wsName =
-                      orderedWorkspaces.find((w) => w.id === bd.workspaceId)
-                        ?.name ?? '';
-                    return (
-                      <option key={bd.id} value={bd.id}>
-                        {wsName} / {bd.name}
+                  <>
+                    {!resolvedInspectBoard ? (
+                      <option value="">
+                        현재 워크스페이스에 보드 없음 — 조회할 보드 선택...
                       </option>
-                    );
-                  })
+                    ) : null}
+                    {orderedBoards.map((bd) => {
+                      const wsName =
+                        orderedWorkspaces.find((w) => w.id === bd.workspaceId)
+                          ?.name ?? '';
+                      return (
+                        <option key={bd.id} value={bd.id}>
+                          {wsName} / {bd.name}
+                        </option>
+                      );
+                    })}
+                  </>
                 )}
               </select>
             </div>

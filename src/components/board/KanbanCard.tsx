@@ -204,9 +204,6 @@ export const KanbanCard = memo(function KanbanCard({
             {...(isOverlay ? {} : attributes)}
             {...(isOverlay ? {} : listeners)}
             data-card-body="true"
-            {...({
-              'aria-description': 'Enter 키로 카드 상세 열기, Space 키로 위치 이동',
-            } as Record<string, string>)}
             onKeyDown={(e) => {
               if (!isOverlay && !isDragging && e.key === 'Enter') {
                 e.preventDefault();

@@ -498,3 +498,297 @@ export function validateAndParseBackupJson(rawText: string): BackupParseResult {
     },
   };
 }
+
+export type HydratedSnapshotValidationResult =
+  | { readonly status: 'valid'; readonly data: KanbanData }
+  | { readonly status: 'salvaged'; readonly data: KanbanData }
+  | { readonly status: 'corrupted' };
+
+/**
+ * Validates an IndexedDB snapshot on startup hydration. If strict validation fails due to
+ * recoverable referential drift (such as a dangling `tagId`, inverted date range, or orphaned child),
+ * repairs the drift in place without discarding the user's workspaces, boards, lines, tags, or cards.
+ */
+export function salvageKanbanSnapshotFromStorage(
+  raw: unknown,
+): HydratedSnapshotValidationResult {
+  try {
+    const strict = validateAndParseBackupJson(
+      JSON.stringify(createBackupEnvelope(raw as KanbanData)),
+    );
+    if (strict.ok) {
+      return { status: 'valid', data: strict.data };
+    }
+  } catch {
+    // Fall through to best-effort salvage
+  }
+
+  if (!isRecord(raw)) {
+    return { status: 'corrupted' };
+  }
+
+  const rawWs: unknown[] | null = Array.isArray(raw.workspaces)
+    ? raw.workspaces
+    : null;
+  const rawBoards: unknown[] | null = Array.isArray(raw.boards)
+    ? raw.boards
+    : null;
+  const rawLines: unknown[] | null = Array.isArray(raw.lines)
+    ? raw.lines
+    : null;
+  const rawTags: unknown[] | null = Array.isArray(raw.tags) ? raw.tags : null;
+  const rawCards: unknown[] | null = Array.isArray(raw.cards)
+    ? raw.cards
+    : null;
+  if (!rawWs || !rawBoards || !rawLines || !rawTags || !rawCards) {
+    return { status: 'corrupted' };
+  }
+
+  try {
+    const fallbackIso = new Date().toISOString();
+    const safeTimestamp = (value: unknown): string => {
+      const parsed = parseTimestampOrDefault(value, fallbackIso);
+      return parsed === 'INVALID' ? fallbackIso : parsed;
+    };
+
+    const seenWs = new Set<string>();
+    const cleanWs = rawWs.filter((w: unknown): w is Record<string, unknown> => {
+      if (!isRecord(w)) return false;
+      const id = readNonEmptyString(w, 'id');
+      const name = readNonEmptyString(w, 'name');
+      if (!id || !name || seenWs.has(id)) return false;
+      seenWs.add(id);
+      return true;
+    });
+
+    const seenBoards = new Set<string>();
+    const boardWsMap = new Map<string, string>();
+    const cleanBoards = rawBoards.filter(
+      (b: unknown): b is Record<string, unknown> => {
+        if (!isRecord(b)) return false;
+        const id = readNonEmptyString(b, 'id');
+        const wsId = readNonEmptyString(b, 'workspaceId');
+        const name = readNonEmptyString(b, 'name');
+        if (!id || !wsId || !name || seenBoards.has(id) || !seenWs.has(wsId)) {
+          return false;
+        }
+        seenBoards.add(id);
+        boardWsMap.set(id, wsId);
+        return true;
+      },
+    );
+
+    const seenLines = new Set<string>();
+    const lineBoardMap = new Map<string, string>();
+    const cleanLines = rawLines.filter(
+      (l: unknown): l is Record<string, unknown> => {
+        if (!isRecord(l)) return false;
+        const id = readNonEmptyString(l, 'id');
+        const bdId = readNonEmptyString(l, 'boardId');
+        const title = readNonEmptyString(l, 'title');
+        if (!id || !bdId || !title || seenLines.has(id) || !seenBoards.has(bdId)) {
+          return false;
+        }
+        seenLines.add(id);
+        lineBoardMap.set(id, bdId);
+        return true;
+      },
+    );
+
+    const seenTagIds = new Set<string>();
+    const cleanTags: Tag[] = [];
+    for (const t of rawTags) {
+      if (!isRecord(t)) continue;
+      const id = readNonEmptyString(t, 'id');
+      const name = readNonEmptyString(t, 'name');
+      const color =
+        typeof t.color === 'string' ? normalizeHexColor(t.color) : null;
+      if (!id || !name || !color || seenTagIds.has(id) || !isRecord(t.scope)) {
+        continue;
+      }
+      const st = t.scope.type;
+      let scope: TagScope | null = null;
+      if (st === 'global') {
+        scope = { type: 'global' };
+      } else if (st === 'workspace') {
+        const wsId = readNonEmptyString(t.scope, 'workspaceId');
+        if (wsId && seenWs.has(wsId)) {
+          scope = { type: 'workspace', workspaceId: wsId };
+        }
+      } else if (st === 'board') {
+        const wsId = readNonEmptyString(t.scope, 'workspaceId');
+        const bdId = readNonEmptyString(t.scope, 'boardId');
+        if (wsId && bdId && boardWsMap.get(bdId) === wsId) {
+          scope = { type: 'board', workspaceId: wsId, boardId: bdId };
+        }
+      }
+      if (
+        !scope ||
+        hasDuplicateTagNameInOverlappingScope(cleanTags, name, scope)
+      ) {
+        continue;
+      }
+      seenTagIds.add(id);
+      cleanTags.push({
+        id,
+        name,
+        color,
+        scope,
+        createdAt: safeTimestamp(t.createdAt),
+      });
+    }
+    const tagById = new Map(cleanTags.map((t) => [t.id, t]));
+
+    const seenCards = new Set<string>();
+    const seenGroupIds = new Set<string>();
+    const seenItemIds = new Set<string>();
+    const cleanCards: Record<string, unknown>[] = [];
+
+    for (const c of rawCards) {
+      if (!isRecord(c)) continue;
+      const id = readNonEmptyString(c, 'id');
+      const bdId = readNonEmptyString(c, 'boardId');
+      const lnId = readNonEmptyString(c, 'lineId');
+      const title = readNonEmptyString(c, 'title');
+      const wsId = bdId ? boardWsMap.get(bdId) : undefined;
+      if (!id || !bdId || !wsId || !lnId || !title || seenCards.has(id)) {
+        continue;
+      }
+      const archivedRaw = readNonEmptyString(c, 'archivedAt');
+      const validArchivedAt =
+        archivedRaw && !Number.isNaN(Date.parse(archivedRaw))
+          ? archivedRaw
+          : undefined;
+      const lineOwner = lineBoardMap.get(lnId);
+      if (
+        validArchivedAt
+          ? lineOwner !== undefined && lineOwner !== bdId
+          : lineOwner !== bdId
+      ) {
+        continue;
+      }
+
+      const rawTids = Array.isArray(c.tagIds) ? c.tagIds : [];
+      const validTids: string[] = [];
+      const seenCardTids = new Set<string>();
+      for (const tid of rawTids) {
+        if (typeof tid !== 'string' || seenCardTids.has(tid)) continue;
+        const tag = tagById.get(tid);
+        if (tag && isTagApplicableToBoard(tag, wsId, bdId)) {
+          seenCardTids.add(tid);
+          validTids.push(tid);
+        }
+      }
+
+      let repairedSchedule: unknown = null;
+      if (isRecord(c.targetSchedule)) {
+        if (
+          c.targetSchedule.mode === 'single' &&
+          typeof c.targetSchedule.date === 'string' &&
+          isValidIsoDate(c.targetSchedule.date)
+        ) {
+          repairedSchedule = { mode: 'single', date: c.targetSchedule.date };
+        } else if (
+          c.targetSchedule.mode === 'range' &&
+          typeof c.targetSchedule.startDate === 'string' &&
+          typeof c.targetSchedule.endDate === 'string' &&
+          isValidIsoDate(c.targetSchedule.startDate) &&
+          isValidIsoDate(c.targetSchedule.endDate)
+        ) {
+          const [s, e] =
+            c.targetSchedule.startDate <= c.targetSchedule.endDate
+              ? [c.targetSchedule.startDate, c.targetSchedule.endDate]
+              : [c.targetSchedule.endDate, c.targetSchedule.startDate];
+          repairedSchedule = { mode: 'range', startDate: s, endDate: e };
+        }
+      }
+
+      const cleanGroups: Record<string, unknown>[] = [];
+      if (Array.isArray(c.checklistGroups)) {
+        for (const g of c.checklistGroups) {
+          if (!isRecord(g)) continue;
+          const gid = readNonEmptyString(g, 'id');
+          const gtitle = readNonEmptyString(g, 'title');
+          if (!gid || !gtitle || seenGroupIds.has(gid) || !Array.isArray(g.items)) {
+            continue;
+          }
+          seenGroupIds.add(gid);
+          const cleanItems: Record<string, unknown>[] = [];
+          for (const it of g.items) {
+            if (!isRecord(it)) continue;
+            const iid = readNonEmptyString(it, 'id');
+            const itext = readNonEmptyString(it, 'text');
+            if (!iid || !itext || seenItemIds.has(iid)) continue;
+            seenItemIds.add(iid);
+            cleanItems.push({
+              id: iid,
+              text: itext,
+              completed: Boolean(it.completed),
+            });
+          }
+          cleanGroups.push({ id: gid, title: gtitle, items: cleanItems });
+        }
+      }
+
+      const archivedFromLineTitle = readNonEmptyString(
+        c,
+        'archivedFromLineTitle',
+      );
+      seenCards.add(id);
+      cleanCards.push({
+        id,
+        boardId: bdId,
+        lineId: lnId,
+        title,
+        contentMarkdown:
+          typeof c.contentMarkdown === 'string' ? c.contentMarkdown : '',
+        tagIds: validTids,
+        checklistGroups: cleanGroups,
+        targetSchedule: repairedSchedule,
+        order: parseFiniteOrder(c.order, cleanCards.length),
+        createdAt: safeTimestamp(c.createdAt),
+        ...(validArchivedAt ? { archivedAt: validArchivedAt } : {}),
+        ...(validArchivedAt && archivedFromLineTitle
+          ? { archivedFromLineTitle }
+          : {}),
+      });
+    }
+
+    const candidate = {
+      schemaVersion: 1,
+      exportedAt: fallbackIso,
+      workspaces: cleanWs.map((w, idx) => ({
+        id: w.id,
+        name: w.name,
+        collapsed: Boolean(w.collapsed),
+        order: parseFiniteOrder(w.order, idx),
+        createdAt: safeTimestamp(w.createdAt),
+      })),
+      boards: cleanBoards.map((b, idx) => ({
+        id: b.id,
+        workspaceId: b.workspaceId,
+        name: b.name,
+        compactView: Boolean(b.compactView),
+        order: parseFiniteOrder(b.order, idx),
+        createdAt: safeTimestamp(b.createdAt),
+      })),
+      lines: cleanLines.map((l, idx) => ({
+        id: l.id,
+        boardId: l.boardId,
+        title: l.title,
+        order: parseFiniteOrder(l.order, idx),
+      })),
+      tags: cleanTags,
+      cards: cleanCards,
+    };
+
+    const rechecked = validateAndParseBackupJson(JSON.stringify(candidate));
+    if (rechecked.ok) {
+      return { status: 'salvaged', data: rechecked.data };
+    }
+  } catch {
+    // Unrecoverable payload
+  }
+
+  return { status: 'corrupted' };
+}

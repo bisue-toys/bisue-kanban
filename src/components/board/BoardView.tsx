@@ -13,6 +13,7 @@ import {
   DragOverlay,
   KeyboardSensor,
   MouseSensor,
+  pointerWithin,
   TouchSensor,
   useSensor,
   useSensors,
@@ -246,6 +247,39 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         ),
       });
     }
+
+    // Prefer direct pointer hit (`pointerWithin`) first, then horizontal column lane X-bounds
+    // when hovering below an empty/shorter column so cards never snap back to a taller neighbor column
+    const pointerHits = pointerWithin(args);
+    if (pointerHits.length > 0) {
+      const cardHit = pointerHits.find((c) => String(c.id).startsWith('card:'));
+      return cardHit ? [cardHit] : pointerHits;
+    }
+
+    if (args.pointerCoordinates) {
+      const px = args.pointerCoordinates.x;
+      const laneContainer = args.droppableContainers.find((container) => {
+        if (!String(container.id).startsWith('line:')) return false;
+        const rect = container.rect.current;
+        return Boolean(rect && px >= rect.left && px <= rect.right);
+      });
+      if (laneContainer) {
+        const laneLineId = String(laneContainer.id).slice(5);
+        const cardsInLane = args.droppableContainers.filter(
+          (c) =>
+            String(c.id).startsWith('card:') &&
+            c.data.current?.lineId === laneLineId,
+        );
+        if (cardsInLane.length > 0) {
+          return closestCorners({
+            ...args,
+            droppableContainers: cardsInLane,
+          });
+        }
+        return [{ id: laneContainer.id, data: { droppableContainer: laneContainer, value: 0 } }];
+      }
+    }
+
     return closestCorners(args);
   }, []);
 
@@ -272,7 +306,7 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
     () => ({
       screenReaderInstructions: {
         draggable:
-          'Space 키를 눌러 항목 이동을 시작하고 화살표 키로 위치를 옮긴 뒤 Space 또는 Enter 키로 놓으세요. 이동을 취소하려면 Esc 키를 누르세요.',
+          'Enter 키를 눌러 카드 상세를 열거나, Space 키를 눌러 항목 이동을 시작하고 화살표 키로 위치를 옮긴 뒤 Space 또는 Enter 키로 놓으세요. 이동을 취소하려면 Esc 키를 누르세요.',
       },
       announcements: {
         onDragStart({ active }) {
@@ -429,6 +463,25 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
         .map((c) => ({ cardId: c.id, lineId: c.lineId, order: c.order }));
 
       if (changedPositions.length > 0) {
+        // When a board filter is active, avoid silently shuffling a card behind hidden cards
+        // if its line AND visible relative order did not actually change
+        if (filterActive) {
+          const visibleIdSet = new Set(visibleBoardCards.map((c) => c.id));
+          const beforeVisibleSignature = sortByOrder(
+            allBoardCards.filter((c) => visibleIdSet.has(c.id)),
+          )
+            .map((c) => `${c.lineId}:${c.id}`)
+            .join('|');
+          const afterVisibleSignature = sortByOrder(
+            finalCards.filter((c) => visibleIdSet.has(c.id)),
+          )
+            .map((c) => `${c.lineId}:${c.id}`)
+            .join('|');
+          if (beforeVisibleSignature === afterVisibleSignature) {
+            return;
+          }
+        }
+
         dispatch({
           type: 'RESTORE_CARD_POSITIONS',
           positions: changedPositions,
@@ -580,7 +633,13 @@ export function BoardView({ board, filterSlot }: BoardViewProps) {
           onDragEnd={handleDragEnd}
           onDragCancel={handleDragCancel}
         >
-          <div className="flex flex-1 snap-x snap-mandatory items-start gap-3 overflow-x-auto overflow-y-hidden px-3 py-3.5 md:snap-none md:gap-4 md:px-6 md:py-5">
+          <div
+            className={`flex flex-1 ${
+              activeDragCardId !== null || activeDragLineId !== null
+                ? 'snap-none'
+                : 'snap-x snap-mandatory'
+            } items-start gap-3 overflow-x-auto overflow-y-hidden px-3 py-3.5 md:snap-none md:gap-4 md:px-6 md:py-5`}
+          >
             <div
               data-tour="board-lines"
               className="flex h-full items-start gap-3 md:gap-4"
